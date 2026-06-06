@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+.venv/
+*.pyc
+*.pyo
+
+# Logs
+logs/
+*.log
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Docker
+server.out.log
+server.err.log
