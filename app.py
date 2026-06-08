@@ -462,7 +462,36 @@ def normalize_proxy_urls(proxy: str) -> list[str]:
         return []
     if "://" in value:
         return [value]
-    return [f"socks5h://{value}"]
+    if "@" in value:
+        return [f"http://{value}"]
+    parts = value.split(":")
+    if len(parts) >= 4 and parts[1].isdigit():
+        fixed = normalize_dynamic_proxy(value, "http")
+        return [fixed] if fixed else []
+    return [f"http://{value}"]
+
+
+def proxy_api_input(value: str) -> str:
+    text = str(value or "").strip()
+    return text if looks_like_dynamic_proxy_api(text) else ""
+
+
+def direct_proxy_input(value: str) -> str:
+    text = str(value or "").strip()
+    if not text or looks_like_dynamic_proxy_api(text):
+        return ""
+    normalized = normalize_proxy_urls(text)
+    return normalized[0] if normalized else text
+
+
+def resolve_proxy_input(value: str, timeout: int = 8, attempts: int = 1) -> str:
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    if looks_like_dynamic_proxy_api(text):
+        return fetch_dynamic_proxy(text, timeout=timeout, attempts=attempts)
+    normalized = normalize_proxy_urls(text)
+    return normalized[0] if normalized else text
 
 
 def set_proxy_url(session: Any, proxy: str) -> None:
@@ -601,11 +630,17 @@ def proxy_for_region(proxy: str, region: str) -> str:
 
 
 def checkout_stage_proxy(req: LongLinkRequest) -> str:
-    return str(req.checkout_proxy or req.proxy or "").strip()
+    value = str(req.checkout_proxy or req.proxy or "").strip()
+    return direct_proxy_input(value)
+
+
+def checkout_stage_dynamic_api(req: LongLinkRequest) -> str:
+    return proxy_api_input(str(req.checkout_proxy or req.proxy or "").strip()) or str(req.dynamic_proxy_api or "").strip()
 
 
 def provider_stage_proxy(req: LongLinkRequest) -> str:
     explicit = str(req.provider_proxy or req.proxy or "").strip()
+    explicit = direct_proxy_input(explicit)
     if explicit:
         return explicit
     if normalize_link_type(req.link_type) == "gopay":
@@ -617,6 +652,10 @@ def provider_stage_proxy(req: LongLinkRequest) -> str:
         return _us_proxy(timeout=10, attempts=2)
     except Exception:
         return proxy_for_region(DEFAULT_PROXY, "US")
+
+
+def provider_stage_dynamic_api(req: LongLinkRequest) -> str:
+    return proxy_api_input(str(req.provider_proxy or "").strip())
 
 
 def apply_provider_proxy(chatgpt: Any, proxy: str) -> None:
@@ -2034,6 +2073,8 @@ def proxy_pool() -> ProxyPoolResponse:
 
 
 def _probe_one(proxy: str) -> dict[str, Any]:
+    normalized = normalize_proxy_urls(proxy)
+    proxy = normalized[0] if normalized else str(proxy or "").strip()
     try:
         session = new_session()
         set_proxy_url(session, proxy)
@@ -2042,7 +2083,10 @@ def _probe_one(proxy: str) -> dict[str, Any]:
         ip_payload = ip_response.json() or {}
         return {"ok": True, "proxy": proxy, "ip": str(ip_payload.get("ip") or "")}
     except Exception as exc:
-        return {"ok": False, "proxy": proxy, "ip": "", "error": str(exc)}
+        ok, detail = http_proxy_connect_preflight(proxy, target="api.ipify.org:443", timeout=5)
+        if ok:
+            return {"ok": True, "proxy": proxy, "ip": "", "error": ""}
+        return {"ok": False, "proxy": proxy, "ip": "", "error": str(exc) or detail}
 
 
 def _check_dynamic_proxy_once(dynamic_api: str, fallback_proxy: str = "") -> ProxyCheckResponse:
@@ -2090,8 +2134,10 @@ def check_proxy_quick() -> dict[str, object]:
 @app.post("/api/proxy-check", response_model=ProxyCheckResponse)
 def check_proxy(req: ProxyCheckRequest) -> ProxyCheckResponse:
     dynamic_api = str(req.dynamic_proxy_api or "").strip()
-    checkout_proxy_input = str(req.checkout_proxy or req.proxy or "").strip()
-    provider_proxy_input = str(req.provider_proxy or "").strip()
+    checkout_proxy_raw = str(req.checkout_proxy or req.proxy or "").strip()
+    provider_proxy_raw = str(req.provider_proxy or "").strip()
+    checkout_proxy_input = resolve_proxy_input(checkout_proxy_raw, timeout=8, attempts=1) if checkout_proxy_raw else ""
+    provider_proxy_input = resolve_proxy_input(provider_proxy_raw, timeout=8, attempts=1) if provider_proxy_raw else ""
     proxy_input = checkout_proxy_input
     if not dynamic_api and looks_like_dynamic_proxy_api(proxy_input):
         dynamic_api = proxy_input
@@ -2326,11 +2372,8 @@ async def generate_long_link_stream(req: LongLinkRequest, request: Request):
 
 def _generate_long_link_core(req: LongLinkRequest) -> LongLinkResponse:
     request_id = uuid.uuid4().hex[:10]
-    dynamic_api = str(req.dynamic_proxy_api or "").strip()
+    dynamic_api = checkout_stage_dynamic_api(req)
     proxy_input = checkout_stage_proxy(req)
-    if not dynamic_api and looks_like_dynamic_proxy_api(proxy_input):
-        dynamic_api = proxy_input
-        req = req.model_copy(update={"proxy": "", "checkout_proxy": "", "dynamic_proxy_api": dynamic_api})
     # 默认使用 Kookeey JP 动态 API 做 checkout
     if not dynamic_api and not proxy_input and KOOKEEY_JP_API:
         dynamic_api = KOOKEEY_JP_API
@@ -2497,7 +2540,8 @@ def generate_long_link_once(
 ) -> LongLinkResponse:
     link_type = normalize_link_type(req.link_type)
     checkout_proxy_input = checkout_stage_proxy(req)
-    use_auto_proxy = not checkout_proxy_input
+    checkout_dynamic_api = checkout_stage_dynamic_api(req)
+    use_auto_proxy = bool(checkout_dynamic_api) or not checkout_proxy_input
 
     TOTAL_MAX = max(1, int(PROVIDER_MAX_RETRIES))
     attempt = 0
@@ -2506,7 +2550,7 @@ def generate_long_link_once(
     jp_proxy = proxy_used or checkout_proxy_input
     if not jp_proxy and use_auto_proxy:
         try:
-            jp_proxy = _jp_proxy(timeout=8, attempts=1)
+            jp_proxy = fetch_dynamic_proxy(checkout_dynamic_api, timeout=8, attempts=1) if checkout_dynamic_api else _jp_proxy(timeout=8, attempts=1)
         except Exception as exc:
             add_ui_log(ui_logs, "proxy", f"JP proxy fetch failed: {exc}")
     jp_proxy = ensure_proxy_ready(
@@ -2514,7 +2558,7 @@ def generate_long_link_once(
         jp_proxy,
         ui_logs,
         target="chatgpt.com:443",
-        dynamic_api=req.dynamic_proxy_api if use_auto_proxy else "",
+        dynamic_api=checkout_dynamic_api if use_auto_proxy else "",
     )
     if not jp_proxy:
         raise HTTPException(status_code=400, detail="no JP proxy available")
@@ -2522,8 +2566,14 @@ def generate_long_link_once(
     # 拉第一个 US 代理（隧道优先）
     us_proxy = ""
     if link_type in {"paypal", "gopay"}:
+        provider_dynamic_api = provider_stage_dynamic_api(req)
         us_proxy = provider_stage_proxy(req)
-        us_proxy = ensure_proxy_ready("US", us_proxy, ui_logs, target="api.stripe.com:443")
+        if not us_proxy and provider_dynamic_api:
+            try:
+                us_proxy = fetch_dynamic_proxy(provider_dynamic_api, timeout=8, attempts=1)
+            except Exception as exc:
+                add_ui_log(ui_logs, "proxy", f"US proxy fetch failed: {exc}")
+        us_proxy = ensure_proxy_ready("US", us_proxy, ui_logs, target="api.stripe.com:443", dynamic_api=provider_dynamic_api)
 
     # 创建 session + checkout（代理失败自动换 IP 重试 3 次）
     last_checkout_err = ""
@@ -2531,7 +2581,7 @@ def generate_long_link_once(
         if checkout_retry > 0:
             add_ui_log(ui_logs, "proxy", f"checkout retry {checkout_retry+1}/3, refresh JP proxy")
             if use_auto_proxy:
-                jp_proxy = _refresh_proxy("JP", ui_logs, dynamic_api=req.dynamic_proxy_api)
+                jp_proxy = _refresh_proxy("JP", ui_logs, dynamic_api=checkout_dynamic_api)
             else:
                 jp_proxy = checkout_proxy_input
             jp_proxy = ensure_proxy_ready(
@@ -2539,7 +2589,7 @@ def generate_long_link_once(
                 jp_proxy,
                 ui_logs,
                 target="chatgpt.com:443",
-                dynamic_api=req.dynamic_proxy_api if use_auto_proxy else "",
+                dynamic_api=checkout_dynamic_api if use_auto_proxy else "",
             )
         if not jp_proxy:
             raise HTTPException(status_code=400, detail="no JP proxy available")
@@ -2779,8 +2829,9 @@ def _recreate_checkout(
 ) -> tuple[Any, dict[str, Any], str, str]:
     """重建 checkout，代理失败自动换 IP 重试，最多 3 次"""
     manual_jp_proxy = checkout_stage_proxy(req)
+    checkout_dynamic_api = checkout_stage_dynamic_api(req)
     for retry in range(3):
-        jp_proxy = manual_jp_proxy if manual_jp_proxy else _refresh_proxy("JP", ui_logs, dynamic_api=req.dynamic_proxy_api)
+        jp_proxy = manual_jp_proxy if manual_jp_proxy else _refresh_proxy("JP", ui_logs, dynamic_api=checkout_dynamic_api)
         if not jp_proxy:
             add_ui_log(ui_logs, "proxy", f"[{attempt}] JP proxy fetch FAIL, retry {retry+1}/3")
             continue
@@ -2788,7 +2839,10 @@ def _recreate_checkout(
             req_jp = req.model_copy(update={"proxy": jp_proxy})
             chatgpt = build_chatgpt_session(req_jp)
             checkout = create_checkout(req, chatgpt)
+            provider_dynamic_api = provider_stage_dynamic_api(req)
             us_proxy = provider_stage_proxy(req)
+            if not us_proxy and provider_dynamic_api:
+                us_proxy = fetch_dynamic_proxy(provider_dynamic_api, timeout=8, attempts=1)
             add_ui_log(ui_logs, "checkout", f"[{attempt}] new cs_id={checkout['cs_id']}")
             return chatgpt, checkout, jp_proxy, us_proxy
         except Exception as exc:
@@ -2809,8 +2863,9 @@ def _safe_recreate_checkout(
     prefix = f"[{attempt}] " if attempt else ""
     last_err = ""
     manual_jp_proxy = checkout_stage_proxy(req)
+    checkout_dynamic_api = checkout_stage_dynamic_api(req)
     for retry in range(3):
-        jp_proxy = manual_jp_proxy if manual_jp_proxy else _refresh_proxy("JP", ui_logs, dynamic_api=req.dynamic_proxy_api)
+        jp_proxy = manual_jp_proxy if manual_jp_proxy else _refresh_proxy("JP", ui_logs, dynamic_api=checkout_dynamic_api)
         if not jp_proxy:
             add_ui_log(ui_logs, "proxy", f"{prefix}JP proxy fetch FAIL (retry {retry+1}/3)")
             last_err = "JP proxy fetch returned empty"
@@ -2820,7 +2875,7 @@ def _safe_recreate_checkout(
             jp_proxy,
             ui_logs,
             target="chatgpt.com:443",
-            dynamic_api=req.dynamic_proxy_api,
+            dynamic_api=checkout_dynamic_api,
         )
         if not jp_proxy:
             last_err = "JP proxy preflight failed"
@@ -2829,8 +2884,11 @@ def _safe_recreate_checkout(
             req_jp = req.model_copy(update={"proxy": jp_proxy})
             chatgpt = build_chatgpt_session(req_jp)
             checkout = create_checkout(req, chatgpt)
+            provider_dynamic_api = provider_stage_dynamic_api(req)
             us_proxy = provider_stage_proxy(req)
-            us_proxy = ensure_proxy_ready("US", us_proxy, ui_logs, target="api.stripe.com:443")
+            if not us_proxy and provider_dynamic_api:
+                us_proxy = fetch_dynamic_proxy(provider_dynamic_api, timeout=8, attempts=1)
+            us_proxy = ensure_proxy_ready("US", us_proxy, ui_logs, target="api.stripe.com:443", dynamic_api=provider_dynamic_api)
             tag = f" {label}" if label else ""
             add_ui_log(ui_logs, "checkout", f"{prefix}new cs_id={checkout['cs_id']}{tag}")
             return chatgpt, checkout, jp_proxy, us_proxy
@@ -2851,7 +2909,7 @@ def _refresh_proxy(region: str, ui_logs: list[str], label: str = "", dynamic_api
     """按地区刷新代理：JP/US 优先隧道，fallback 动态 API"""
     tag = label or region
     try:
-        if dynamic_api and region.upper() == "JP":
+        if dynamic_api:
             new_p = fetch_dynamic_proxy(dynamic_api, timeout=8, attempts=1)
         else:
             new_p = _jp_proxy(timeout=8, attempts=1) if region.upper() == "JP" else _us_proxy(timeout=8, attempts=1)

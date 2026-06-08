@@ -1,0 +1,1198 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PP 链提取器</title>
+    <style>
+      :root {
+        --bg: #fafbfc;
+        --surface: #ffffff;
+        --surface-2: #f3f5f7;
+        --border: #e2e6ea;
+        --border-focus: #0969da;
+        --text: #1f2328;
+        --text-muted: #656d76;
+        --accent: #0969da;
+        --accent-hover: #0550ae;
+        --accent-glow: rgba(9, 105, 218, 0.12);
+        --success: #1a7f37;
+        --success-bg: #dafbe1;
+        --danger: #cf222e;
+        --danger-bg: #ffebe9;
+        --radius: 10px;
+        --radius-sm: 6px;
+        --shadow: 0 1px 3px rgba(31, 35, 40, 0.04), 0 1px 2px rgba(31, 35, 40, 0.06);
+        --shadow-md: 0 4px 12px rgba(31, 35, 40, 0.06), 0 1px 4px rgba(31, 35, 40, 0.04);
+      }
+
+      [data-theme="dark"] {
+        --bg: #0d1117;
+        --surface: #161b22;
+        --surface-2: #21262d;
+        --border: #30363d;
+        --border-focus: #58a6ff;
+        --text: #e6edf3;
+        --text-muted: #8b949e;
+        --accent: #58a6ff;
+        --accent-hover: #79c0ff;
+        --accent-glow: rgba(88, 166, 255, 0.15);
+        --success: #3fb950;
+        --success-bg: rgba(63, 185, 80, 0.1);
+        --danger: #f85149;
+        --danger-bg: rgba(248, 81, 73, 0.1);
+        --shadow: 0 1px 3px rgba(0, 0, 0, 0.2), 0 1px 2px rgba(0, 0, 0, 0.15);
+        --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.25), 0 1px 4px rgba(0, 0, 0, 0.15);
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      body {
+        min-height: 100vh;
+        background: var(--bg);
+        color: var(--text);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", "PingFang SC", sans-serif;
+        line-height: 1.6;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      main {
+        max-width: 1100px;
+        margin: 0 auto;
+        padding: 40px 24px;
+      }
+
+      .header {
+        margin-bottom: 28px;
+        display: flex;
+        align-items: baseline;
+        gap: 16px;
+        flex-wrap: wrap;
+      }
+
+      .header h1 {
+        font-size: 24px;
+        font-weight: 700;
+        color: var(--text);
+        letter-spacing: -0.3px;
+      }
+
+      .header .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 3px 10px;
+        background: var(--accent-glow);
+        color: var(--accent);
+        font-size: 12px;
+        font-weight: 600;
+        border-radius: 20px;
+      }
+
+      .header .badge::before {
+        content: "";
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--accent);
+      }
+
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 24px;
+        box-shadow: var(--shadow);
+      }
+
+      .card + .card {
+        margin-top: 16px;
+      }
+
+      .field {
+        margin-bottom: 16px;
+      }
+
+      .field:last-child {
+        margin-bottom: 0;
+      }
+
+      .field label {
+        display: block;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--text);
+        margin-bottom: 5px;
+      }
+
+      textarea,
+      input,
+      select {
+        width: 100%;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        color: var(--text);
+        font: inherit;
+        font-size: 14px;
+        padding: 10px 12px;
+        outline: none;
+        transition: border-color 0.15s, box-shadow 0.15s;
+      }
+
+      textarea {
+        height: 200px;
+        resize: none;
+        font-family: "SF Mono", "Cascadia Code", "Menlo", monospace;
+        font-size: 13px;
+        overflow-y: auto;
+      }
+
+      /* Scrollbar styling */
+      ::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+      }
+
+      ::-webkit-scrollbar-track {
+        background: var(--surface-2);
+        border-radius: 4px;
+      }
+
+      ::-webkit-scrollbar-thumb {
+        background: var(--text-muted);
+        border-radius: 4px;
+      }
+
+      ::-webkit-scrollbar-thumb:hover {
+        background: var(--accent);
+      }
+
+      * {
+        scrollbar-width: thin;
+        scrollbar-color: var(--text-muted) var(--surface-2);
+      }
+
+      textarea:focus,
+      input:focus,
+      select:focus {
+        border-color: var(--border-focus);
+        box-shadow: 0 0 0 3px var(--accent-glow);
+      }
+
+      input[readonly] {
+        background: var(--surface-2);
+        color: var(--text-muted);
+        cursor: default;
+      }
+
+      select {
+        cursor: pointer;
+        appearance: none;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23656d76' d='M3 4.5L6 7.5L9 4.5'/%3E%3C/svg%3E");
+        background-repeat: no-repeat;
+        background-position: right 12px center;
+        padding-right: 32px;
+      }
+
+      .grid-2 {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 14px;
+      }
+
+      .grid-3 {
+        display: grid;
+        grid-template-columns: 1fr 1fr 1fr;
+        gap: 14px;
+      }
+
+      .grid-4 {
+        display: grid;
+        grid-template-columns: 1fr 1fr 1fr 1fr;
+        gap: 14px;
+      }
+
+      .token-meta {
+        margin-top: 5px;
+        font-size: 12px;
+        color: var(--text-muted);
+        min-height: 17px;
+      }
+
+      .divider {
+        border: none;
+        border-top: 1px solid var(--border);
+        margin: 16px 0;
+      }
+
+      .toggle-advanced {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 6px 0;
+        font-size: 13px;
+        color: var(--text-muted);
+        cursor: pointer;
+        border: none;
+        background: none;
+        transition: color 0.15s;
+      }
+
+      .toggle-advanced:hover {
+        color: var(--accent);
+      }
+
+      .toggle-advanced svg {
+        transition: transform 0.2s;
+      }
+
+      .toggle-advanced.open svg {
+        transform: rotate(90deg);
+      }
+
+      .advanced-panel {
+        display: none;
+        margin-top: 12px;
+      }
+
+      .advanced-panel.show {
+        display: block;
+      }
+
+      .actions {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        margin-top: 20px;
+        flex-wrap: wrap;
+      }
+
+      button,
+      a.btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        height: 38px;
+        border: none;
+        border-radius: var(--radius-sm);
+        padding: 0 16px;
+        font: inherit;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+        text-decoration: none;
+        transition: all 0.15s;
+      }
+
+      .btn-primary {
+        background: var(--accent);
+        color: #fff;
+      }
+
+      .btn-primary:hover:not(:disabled) {
+        background: var(--accent-hover);
+      }
+
+      .btn-secondary {
+        background: var(--surface-2);
+        color: var(--text);
+        border: 1px solid var(--border);
+      }
+
+      .btn-secondary:hover:not(:disabled) {
+        background: var(--border);
+      }
+
+      .btn-success {
+        background: var(--success);
+        color: #fff;
+      }
+
+      .btn-success:hover:not(:disabled) {
+        background: #15652c;
+      }
+
+      button:disabled,
+      a.btn.disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+        pointer-events: none;
+      }
+
+      .spinner {
+        display: none;
+        width: 14px;
+        height: 14px;
+        border: 2px solid rgba(255, 255, 255, 0.35);
+        border-top-color: #fff;
+        border-radius: 50%;
+        animation: spin 0.5s linear infinite;
+      }
+
+      .spinner.active {
+        display: inline-block;
+      }
+
+      @keyframes spin {
+        to { transform: rotate(360deg); }
+      }
+
+      .progress-bar {
+        display: none;
+        height: 6px;
+        background: var(--surface-2);
+        border-radius: 3px;
+        margin-top: 14px;
+        overflow: hidden;
+      }
+
+      .progress-bar.active {
+        display: block;
+      }
+
+      .progress-bar-fill {
+        height: 100%;
+        background: var(--accent);
+        border-radius: 3px;
+        width: 0%;
+        transition: width 0.4s ease;
+      }
+
+      .progress-text {
+        display: none;
+        margin-top: 6px;
+        font-size: 12px;
+        color: var(--text-muted);
+      }
+
+      .progress-text.active {
+        display: block;
+      }
+
+      .status-bar {
+        margin-top: 10px;
+        min-height: 22px;
+        font-size: 13px;
+        color: var(--text-muted);
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .status-bar.error {
+        color: var(--danger);
+      }
+
+      .status-bar.success {
+        color: var(--success);
+      }
+
+      .result-card {
+        display: none;
+        margin-top: 16px;
+      }
+
+      .result-card.show {
+        display: block;
+      }
+
+      .result-header {
+        display: flex;
+        gap: 8px;
+        margin-bottom: 16px;
+        flex-wrap: wrap;
+      }
+
+      .result-row {
+        margin-bottom: 10px;
+      }
+
+      .result-row:last-child {
+        margin-bottom: 0;
+      }
+
+      .result-label {
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--text-muted);
+        text-transform: uppercase;
+        letter-spacing: 0.3px;
+        margin-bottom: 4px;
+      }
+
+      .result-value {
+        padding: 9px 12px;
+        background: var(--surface-2);
+        border-radius: var(--radius-sm);
+        font-size: 13px;
+        font-family: "SF Mono", "Cascadia Code", "Menlo", monospace;
+        word-break: break-all;
+        line-height: 1.5;
+        border: 1px solid var(--border);
+      }
+
+      .result-value.success-value {
+        border-color: rgba(26, 127, 55, 0.25);
+        background: var(--success-bg);
+        color: var(--success);
+      }
+
+      .result-value.error-value {
+        border-color: rgba(207, 34, 46, 0.25);
+        background: var(--danger-bg);
+        color: var(--danger);
+      }
+
+      .error-detail {
+        display: none;
+        margin-top: 14px;
+      }
+
+      .error-detail.show {
+        display: block;
+      }
+
+      .error-detail pre {
+        padding: 12px 14px;
+        background: var(--danger-bg);
+        border: 1px solid rgba(207, 34, 46, 0.2);
+        border-radius: var(--radius-sm);
+        font-size: 12px;
+        font-family: "SF Mono", "Cascadia Code", "Menlo", monospace;
+        color: var(--danger);
+        white-space: pre-wrap;
+        word-break: break-all;
+        max-height: 220px;
+        overflow-y: auto;
+        line-height: 1.55;
+      }
+
+      @media (max-width: 768px) {
+        main {
+          padding: 20px 16px;
+        }
+
+        .header h1 {
+          font-size: 20px;
+        }
+
+        .grid-2,
+        .grid-3,
+        .grid-4 {
+          grid-template-columns: 1fr;
+        }
+
+        .card {
+          padding: 16px;
+        }
+
+        textarea {
+          height: auto;
+          min-height: 100px;
+          max-height: none;
+          resize: vertical;
+        }
+
+        .actions {
+          flex-direction: column;
+          align-items: stretch;
+        }
+
+        button,
+        a.btn {
+          width: 100%;
+        }
+      }
+
+      @media (min-width: 769px) and (max-width: 1024px) {
+        .grid-4 {
+          grid-template-columns: 1fr 1fr;
+        }
+      }
+
+      /* Theme toggle */
+      .top-bar {
+        position: fixed;
+        top: 0;
+        right: 0;
+        padding: 16px 24px;
+        z-index: 1100;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .theme-toggle {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 36px;
+        height: 36px;
+        border: 1px solid var(--border);
+        border-radius: 50%;
+        background: var(--surface);
+        color: var(--text-muted);
+        cursor: pointer;
+        transition: all 0.15s;
+        box-shadow: var(--shadow);
+      }
+
+      .theme-toggle:hover {
+        color: var(--text);
+        border-color: var(--accent);
+      }
+
+      .theme-toggle .icon-sun,
+      .theme-toggle .icon-moon {
+        width: 18px;
+        height: 18px;
+        flex-shrink: 0;
+      }
+
+      .theme-toggle .icon-sun {
+        display: none;
+      }
+
+      [data-theme="dark"] .theme-toggle .icon-sun {
+        display: inline-block;
+      }
+
+      [data-theme="dark"] .theme-toggle .icon-moon {
+        display: none;
+      }
+
+      /* Login overlay */
+      .login-overlay {
+        display: none;
+        position: fixed;
+        inset: 0;
+        z-index: 1000;
+        background: var(--bg);
+        align-items: center;
+        justify-content: center;
+      }
+
+      .login-overlay.show {
+        display: flex;
+      }
+
+      .login-card {
+        width: 100%;
+        max-width: 380px;
+        padding: 32px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        box-shadow: var(--shadow-md);
+        text-align: center;
+      }
+
+      .login-card h2 {
+        font-size: 20px;
+        font-weight: 700;
+        margin-bottom: 6px;
+        color: var(--text);
+      }
+
+      .login-card p {
+        font-size: 13px;
+        color: var(--text-muted);
+        margin-bottom: 20px;
+      }
+
+      .login-card input {
+        margin-bottom: 14px;
+        text-align: center;
+        font-size: 15px;
+        letter-spacing: 1px;
+      }
+
+      .login-card .login-error {
+        font-size: 13px;
+        color: var(--danger);
+        min-height: 20px;
+        margin-bottom: 10px;
+      }
+
+      .login-card button {
+        width: 100%;
+      }
+
+      /* Logout button */
+      .btn-logout {
+        background: none;
+        border: 1px solid var(--border);
+        color: var(--text-muted);
+        font-size: 12px;
+        height: 32px;
+        padding: 0 12px;
+        border-radius: var(--radius-sm);
+      }
+
+      .btn-logout:hover {
+        color: var(--danger);
+        border-color: var(--danger);
+      }
+    </style>
+  </head>
+  <body>
+    <!-- Login overlay -->
+    <div class="login-overlay" id="loginOverlay">
+      <div class="login-card">
+        <h2>访问验证</h2>
+        <p>请输入密码以继续使用</p>
+        <input id="loginPassword" type="password" placeholder="输入密码" autocomplete="current-password" />
+        <div class="login-error" id="loginError"></div>
+        <button class="btn-primary" id="loginBtn" type="button">确认</button>
+      </div>
+    </div>
+
+    <div class="top-bar">
+      <button class="btn-logout" id="logoutBtn" type="button" style="display:none;">退出</button>
+      <button class="theme-toggle" id="themeToggle" type="button" aria-label="切换主题">
+        <svg class="icon-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        <svg class="icon-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+      </button>
+    </div>
+
+    <main id="mainContent" style="display:none;">
+      <div class="header">
+        <h1>PP 链提取器</h1>
+        <span class="badge">PayPal · Plus</span>
+      </div>
+
+      <div class="card">
+        <div class="field">
+          <label for="accessToken">Access Token</label>
+          <textarea id="accessToken" placeholder="粘贴 Access Token 或完整 session JSON..." autocomplete="off" spellcheck="false"></textarea>
+          <div id="tokenMeta" class="token-meta"></div>
+        </div>
+
+        <div class="grid-4">
+          <div class="field">
+            <label for="extractMode">提取模式</label>
+            <select id="extractMode">
+              <option value="2" selected>模式2 - 通用（所有资格号）</option>
+              <option value="1">模式1 - 仅手机号未绑邮箱</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="billingCountry">地区</label>
+            <input id="billingCountry" value="US" readonly />
+          </div>
+          <div class="field">
+            <label for="paymentLocale">支付页语言</label>
+            <select id="paymentLocale">
+              <option value="en" selected>English</option>
+              <option value="zh-CN">简体中文</option>
+              <option value="zh-TW">繁体中文</option>
+              <option value="ja">日本語</option>
+              <option value="ko">한국어</option>
+              <option value="de">Deutsch</option>
+              <option value="fr">Français</option>
+              <option value="es">Español</option>
+              <option value="id">Bahasa Indonesia</option>
+              <option value="pt-BR">Português (BR)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="paymentEmail">付款邮箱</label>
+            <input id="paymentEmail" type="email" placeholder="留空随机生成" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="proxy">自定义出口代理</label>
+          <input id="proxy" placeholder="留空自动获取动态代理" />
+        </div>
+
+        <hr class="divider" />
+
+        <button class="toggle-advanced" id="toggleAdvanced" type="button">
+          <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M3.5 1.5L7 5L3.5 8.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          高级选项
+        </button>
+        <div id="advancedPanel" class="advanced-panel">
+          <div class="grid-3">
+            <div class="field">
+              <label for="stripeKey">Stripe Publishable Key</label>
+              <input id="stripeKey" placeholder="pk_live_..." />
+            </div>
+            <div class="field">
+              <label for="deviceId">Device ID</label>
+              <input id="deviceId" placeholder="留空自动生成" />
+            </div>
+            <div class="field">
+              <label for="userAgent">User Agent</label>
+              <input id="userAgent" placeholder="留空使用 Chrome 147" />
+            </div>
+          </div>
+        </div>
+
+        <div class="actions">
+          <button id="generate" class="btn-primary" type="button">
+            <span class="spinner" id="spinner"></span>
+            <span id="generateText">提取 PP 链</span>
+          </button>
+          <button id="saveProxy" class="btn-secondary" type="button">保存代理</button>
+          <button id="clearProxy" class="btn-secondary" type="button">清除</button>
+        </div>
+
+        <div style="margin-top:12px; padding:10px 14px; background:var(--surface-2); border:1px solid var(--border); border-radius:var(--radius-sm); font-size:14px; color:var(--text-muted); line-height:1.5; font-weight:600;">
+          💡 确认账号拥有试用资格且符合所选模式要求后，遇到红字报错可多试几次，多次重试后几乎100%会成功
+        </div>
+
+        <div class="progress-bar" id="progressBar">
+          <div class="progress-bar-fill" id="progressBarFill"></div>
+        </div>
+        <div class="progress-text" id="progressText"></div>
+
+        <div class="status-bar" id="statusBar"></div>
+
+        <div class="error-detail" id="errorDetail">
+          <pre id="errorContent"></pre>
+        </div>
+      </div>
+
+      <div class="result-card card" id="resultCard">
+        <div class="result-header">
+          <a id="openLink" class="btn btn-success disabled" target="_blank" rel="noopener">打开 PP 链</a>
+          <button id="copy" class="btn-secondary" type="button" disabled>复制链接</button>
+        </div>
+
+        <div class="result-row">
+          <div class="result-label">PayPal 链接</div>
+          <div class="result-value success-value" id="longUrl"></div>
+        </div>
+        <div class="result-row">
+          <div class="result-label">会话</div>
+          <div class="result-value" id="summary"></div>
+        </div>
+        <div class="result-row">
+          <div class="result-label">状态</div>
+          <div class="result-value" id="extractStatus"></div>
+        </div>
+        <div class="result-row">
+          <div class="result-label">Provider Redirect</div>
+          <div class="result-value" id="providerUrl"></div>
+        </div>
+        <div class="result-row">
+          <div class="result-label">Stripe Redirect</div>
+          <div class="result-value" id="stripeRedirectUrl"></div>
+        </div>
+        <div class="result-row">
+          <div class="result-label">Stripe Hosted URL</div>
+          <div class="result-value" id="stripeUrl"></div>
+        </div>
+      </div>
+    </main>
+
+    <script>
+      const $ = (id) => document.getElementById(id);
+
+      // ===== Auth Logic =====
+      const AUTH_STORAGE_KEY = "pp_auth_token";
+      const loginOverlay = $("loginOverlay");
+      const loginBtn = $("loginBtn");
+      const loginPassword = $("loginPassword");
+      const loginError = $("loginError");
+      const logoutBtn = $("logoutBtn");
+
+      async function checkAuthStatus() {
+        try {
+          const resp = await fetch("/api/auth-status");
+          const data = await resp.json();
+          if (!data.auth_enabled) {
+            // Auth disabled, show app directly
+            loginOverlay.classList.remove("show");
+            logoutBtn.style.display = "none";
+            $("mainContent").style.display = "";
+            return true;
+          }
+        } catch {
+          // If can't check, assume auth enabled
+        }
+
+        // Auth enabled, check saved token
+        const token = localStorage.getItem(AUTH_STORAGE_KEY) || "";
+        if (token) {
+          try {
+            const resp = await fetch("/api/auth-verify", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ token }),
+            });
+            const data = await resp.json();
+            if (data.valid) {
+              loginOverlay.classList.remove("show");
+              logoutBtn.style.display = "";
+              $("mainContent").style.display = "";
+              return true;
+            }
+          } catch {}
+        }
+
+        // Need login
+        localStorage.removeItem(AUTH_STORAGE_KEY);
+        loginOverlay.classList.add("show");
+        logoutBtn.style.display = "none";
+        $("mainContent").style.display = "none";
+        return false;
+      }
+
+      async function doLogin() {
+        const password = loginPassword.value.trim();
+        if (!password) {
+          loginError.textContent = "请输入密码";
+          return;
+        }
+        loginBtn.disabled = true;
+        loginError.textContent = "";
+        try {
+          const resp = await fetch("/api/auth", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ password }),
+          });
+          const data = await resp.json();
+          if (!resp.ok) {
+            loginError.textContent = data.detail || "验证失败";
+            return;
+          }
+          localStorage.setItem(AUTH_STORAGE_KEY, data.token || "ok");
+          loginOverlay.classList.remove("show");
+          logoutBtn.style.display = "";
+          $("mainContent").style.display = "";
+          loginPassword.value = "";
+        } catch (err) {
+          loginError.textContent = "网络错误";
+        } finally {
+          loginBtn.disabled = false;
+        }
+      }
+
+      function doLogout() {
+        localStorage.removeItem(AUTH_STORAGE_KEY);
+        loginOverlay.classList.add("show");
+        logoutBtn.style.display = "none";
+        $("mainContent").style.display = "none";
+      }
+
+      loginBtn.addEventListener("click", doLogin);
+      loginPassword.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") doLogin();
+      });
+      logoutBtn.addEventListener("click", doLogout);
+
+      // Check auth on load
+      checkAuthStatus();
+      // ===== End Auth Logic =====
+
+      const generateBtn = $("generate");
+      const spinner = $("spinner");
+      const generateText = $("generateText");
+      const copyBtn = $("copy");
+      const openLink = $("openLink");
+      const statusBar = $("statusBar");
+      const progressBar = $("progressBar");
+      const progressBarFill = $("progressBarFill");
+      const progressText = $("progressText");
+      const errorDetail = $("errorDetail");
+      const errorContent = $("errorContent");
+      const resultCard = $("resultCard");
+      let currentLongUrl = "";
+
+      function setStatus(text, type = "") {
+        statusBar.textContent = text;
+        statusBar.className = "status-bar" + (type ? " " + type : "");
+      }
+
+      function showError(detail) {
+        errorContent.textContent = detail;
+        errorDetail.classList.add("show");
+      }
+
+      function hideError() {
+        errorDetail.classList.remove("show");
+        errorContent.textContent = "";
+      }
+
+      function setLoading(loading) {
+        generateBtn.disabled = loading;
+        spinner.classList.toggle("active", loading);
+        generateText.textContent = loading ? "提取中..." : "提取 PP 链";
+        if (loading) {
+          progressBar.classList.add("active");
+          progressText.classList.add("active");
+        } else {
+          // 延迟隐藏，让用户看到 100% 效果
+          setTimeout(() => {
+            progressBar.classList.remove("active");
+            progressText.classList.remove("active");
+            progressBarFill.style.width = "0%";
+            progressText.textContent = "";
+          }, 1500);
+        }
+      }
+
+      function setProgress(step, total, desc) {
+        const pct = Math.round((step / total) * 100);
+        progressBarFill.style.width = pct + "%";
+        progressText.textContent = `步骤 ${step}/${total}：${desc}`;
+      }
+
+      function base64UrlDecode(value) {
+        const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+        const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
+        return decodeURIComponent(
+          atob(padded)
+            .split("")
+            .map((c) => "%" + ("00" + c.charCodeAt(0).toString(16)).slice(-2))
+            .join(""),
+        );
+      }
+
+      function findToken(value) {
+        if (!value) return "";
+        if (typeof value === "string") return value.trim();
+        if (Array.isArray(value)) {
+          for (const item of value) {
+            const t = findToken(item);
+            if (t) return t;
+          }
+        }
+        if (typeof value === "object") {
+          for (const key of ["accessToken", "access_token", "token"]) {
+            if (typeof value[key] === "string" && value[key].trim()) return value[key].trim();
+          }
+          for (const item of Object.values(value)) {
+            const t = findToken(item);
+            if (t) return t;
+          }
+        }
+        return "";
+      }
+
+      function readAccessTokenInput() {
+        const raw = $("accessToken").value.trim();
+        if (!raw) return "";
+        if (raw.startsWith("{") || raw.startsWith("[")) {
+          try {
+            return findToken(JSON.parse(raw)) || raw;
+          } catch {
+            return raw;
+          }
+        }
+        return raw;
+      }
+
+      function updateTokenMeta() {
+        const token = readAccessTokenInput();
+        if (!token.includes(".")) {
+          $("tokenMeta").textContent = "";
+          return;
+        }
+        try {
+          const payload = JSON.parse(base64UrlDecode(token.split(".")[1] || ""));
+          const profile = payload["https://api.openai.com/profile"] || {};
+          const email = profile.email || payload.email || "";
+          if (email) {
+            $("tokenMeta").textContent = `关联邮箱：${email}（已自动选择模式2）`;
+            // 绑了邮箱的号强制模式2
+            $("extractMode").value = "2";
+            $("extractMode").disabled = true;
+          } else {
+            $("tokenMeta").textContent = "Token 已识别（未检测到邮箱，可选择模式）";
+            $("extractMode").disabled = false;
+          }
+        } catch {
+          $("tokenMeta").textContent = "";
+          $("extractMode").disabled = false;
+        }
+      }
+
+      function loadProxy() {
+        $("proxy").value = localStorage.getItem("openai_pay_long_link_proxy") || "";
+      }
+
+      function setLinkEnabled(enabled) {
+        copyBtn.disabled = !enabled;
+        openLink.classList.toggle("disabled", !enabled);
+        openLink.href = enabled ? currentLongUrl : "#";
+      }
+
+      async function generate() {
+        const accessToken = readAccessTokenInput();
+        if (!accessToken) {
+          setStatus("请输入 Access Token", "error");
+          return;
+        }
+
+        setLoading(true);
+        setLinkEnabled(false);
+        resultCard.classList.remove("show");
+        hideError();
+        setStatus("");
+
+        // Step 1: Check proxy connectivity
+        setProgress(1, 7, "获取代理并验证连通性");
+        const authToken = localStorage.getItem(AUTH_STORAGE_KEY) || "";
+        try {
+          const proxyResp = await fetch("/api/check-proxy", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "Authorization": "Bearer " + authToken,
+            },
+          });
+          if (proxyResp.status === 401) {
+            doLogout();
+            setLoading(false);
+            return;
+          }
+          const proxyData = await proxyResp.json();
+          if (!proxyResp.ok) {
+            throw new Error(proxyData.detail || "代理验证失败");
+          }
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          setStatus("代理连通性验证失败", "error");
+          showError(msg);
+          setLoading(false);
+          return;
+        }
+
+        // Step 2-7: Extract PP link
+        setProgress(2, 7, "创建 checkout session");
+
+        // 模拟步骤进度（后端无法实时推送，按时间模拟）
+        const steps = [
+          { at: 2000, step: 3, desc: "Stripe init 校验" },
+          { at: 5000, step: 4, desc: "校验优惠券" },
+          { at: 7000, step: 5, desc: "切换 US 代理" },
+          { at: 9000, step: 6, desc: "Provider 流程执行中" },
+          { at: 20000, step: 6, desc: "等待 PayPal 响应..." },
+        ];
+        const progressTimers = steps.map(s =>
+          setTimeout(() => setProgress(s.step, 7, s.desc), s.at)
+        );
+
+        try {
+          const resp = await fetch("/api/long-link", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "Authorization": "Bearer " + authToken,
+            },
+            body: JSON.stringify({
+              accessToken,
+              link_type: "paypal",
+              proxy: $("proxy").value.trim(),
+              billing_country: "US",
+              checkout_ui_mode: "hosted",
+              payment_locale: $("paymentLocale").value,
+              stripe_publishable_key: $("stripeKey").value.trim(),
+              payment_email: $("paymentEmail").value.trim(),
+              device_id: $("deviceId").value.trim(),
+              user_agent: $("userAgent").value.trim(),
+              mode: parseInt($("extractMode").value) || 2,
+            }),
+          });
+          const data = await resp.json();
+          if (resp.status === 401) {
+            doLogout();
+            setLoading(false);
+            return;
+          }
+          if (!resp.ok) {
+            throw new Error(data.detail || `HTTP ${resp.status}`);
+          }
+
+          currentLongUrl = data.long_url || "";
+          $("longUrl").textContent = currentLongUrl;
+          $("summary").textContent = `${data.cs_id} · ${data.billing_country} · ${data.currency} · ${data.link_type}`;
+          const extractEl = $("extractStatus");
+          if (data.fallback) {
+            extractEl.textContent = `失败：${data.provider_error || "provider redirect 提取失败"}`;
+            extractEl.className = "result-value error-value";
+          } else {
+            extractEl.textContent = "成功";
+            extractEl.className = "result-value success-value";
+          }
+          $("providerUrl").textContent = data.provider_redirect_url || "-";
+          $("stripeRedirectUrl").textContent = data.stripe_redirect_url || "-";
+          $("stripeUrl").textContent = data.stripe_hosted_url || "-";
+          resultCard.classList.add("show");
+          setLinkEnabled(Boolean(currentLongUrl));
+          setProgress(7, 7, "完成");
+          setStatus("提取完成", "success");
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          setStatus("提取失败", "error");
+          showError(msg);
+          currentLongUrl = "";
+        } finally {
+          progressTimers.forEach(t => clearTimeout(t));
+          setLoading(false);
+        }
+      }
+
+      async function copyLink() {
+        if (!currentLongUrl) return;
+        await navigator.clipboard.writeText(currentLongUrl);
+        const prev = copyBtn.textContent;
+        copyBtn.textContent = "已复制 ✓";
+        setTimeout(() => (copyBtn.textContent = prev), 1500);
+      }
+
+      // Init
+      loadProxy();
+
+      $("accessToken").addEventListener("input", updateTokenMeta);
+
+      $("toggleAdvanced").addEventListener("click", function () {
+        this.classList.toggle("open");
+        $("advancedPanel").classList.toggle("show");
+      });
+
+      $("saveProxy").addEventListener("click", () => {
+        localStorage.setItem("openai_pay_long_link_proxy", $("proxy").value.trim());
+        setStatus("代理已保存", "success");
+      });
+
+      $("clearProxy").addEventListener("click", () => {
+        localStorage.removeItem("openai_pay_long_link_proxy");
+        $("proxy").value = "";
+        setStatus("已清除保存的代理");
+      });
+
+      generateBtn.addEventListener("click", generate);
+      copyBtn.addEventListener("click", copyLink);
+
+      // Theme toggle
+      function getPreferredTheme() {
+        const saved = localStorage.getItem("theme");
+        if (saved) return saved;
+        return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      }
+
+      function applyTheme(theme) {
+        document.documentElement.setAttribute("data-theme", theme);
+        localStorage.setItem("theme", theme);
+      }
+
+      applyTheme(getPreferredTheme());
+
+      $("themeToggle").addEventListener("click", () => {
+        const current = document.documentElement.getAttribute("data-theme");
+        applyTheme(current === "dark" ? "light" : "dark");
+      });
+    </script>
+  </body>
+</html>

@@ -3,464 +3,1081 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>本地支付长链生成器</title>
+    <title>本地 PayPal 长链提取器</title>
     <style>
       :root {
-        --bg: #f4f6f8;
-        --panel: #fff;
-        --ink: #161b22;
-        --muted: #667085;
-        --line: #d9dee7;
-        --soft: #eef3f7;
+        --bg: #eef2f6;
+        --bg-layer:
+          radial-gradient(circle at top left, rgba(8, 116, 67, 0.14), transparent 34%),
+          radial-gradient(circle at top right, rgba(37, 99, 235, 0.1), transparent 26%);
+        --panel: rgba(255, 255, 255, 0.94);
+        --panel-solid: #ffffff;
+        --ink: #0f172a;
+        --muted: #56657b;
+        --line: rgba(148, 163, 184, 0.28);
+        --soft: #f8fafc;
+        --soft-2: #eef5f1;
         --accent: #087443;
-        --accent-dark: #075f38;
-        --blue: #155eef;
+        --accent-dark: #065f37;
+        --accent-soft: rgba(8, 116, 67, 0.12);
+        --blue: #2563eb;
+        --blue-soft: rgba(37, 99, 235, 0.12);
         --danger: #b42318;
+        --danger-soft: rgba(180, 35, 24, 0.12);
+        --shadow: 0 18px 46px rgba(15, 23, 42, 0.08);
       }
+
       [data-theme="dark"] {
-        --bg: #0d1117;
-        --panel: #161b22;
-        --ink: #e6edf3;
-        --muted: #8b949e;
-        --line: #30363d;
-        --soft: #21262d;
+        --bg: #08111a;
+        --bg-layer:
+          radial-gradient(circle at top left, rgba(63, 185, 80, 0.18), transparent 32%),
+          radial-gradient(circle at top right, rgba(96, 165, 250, 0.12), transparent 22%);
+        --panel: rgba(9, 18, 30, 0.88);
+        --panel-solid: #0f172a;
+        --ink: #e5eef8;
+        --muted: #95a5ba;
+        --line: rgba(148, 163, 184, 0.18);
+        --soft: #111c2d;
+        --soft-2: #0d1726;
         --accent: #3fb950;
         --accent-dark: #2ea043;
-        --blue: #58a6ff;
-        --danger: #f85149;
+        --accent-soft: rgba(63, 185, 80, 0.16);
+        --blue: #60a5fa;
+        --blue-soft: rgba(96, 165, 250, 0.16);
+        --danger: #f87171;
+        --danger-soft: rgba(248, 113, 113, 0.16);
+        --shadow: 0 24px 56px rgba(0, 0, 0, 0.3);
       }
-      /* ---- fixed top bar ---- */
-      .top-bar {
-        position: fixed;
-        top: 0;
-        right: 0;
-        padding: 12px 24px;
-        z-index: 1100;
-        display: flex;
-        align-items: center;
-        gap: 8px;
+
+      * {
+        box-sizing: border-box;
+        scrollbar-width: thin;
+        scrollbar-color: var(--muted) var(--soft);
       }
-      .theme-toggle {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        width: 36px;
-        height: 36px;
-        border: 1px solid var(--line);
-        border-radius: 50%;
-        background: var(--panel);
-        color: var(--muted);
-        cursor: pointer;
-        transition: all 0.15s;
+
+      ::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
       }
-      .theme-toggle:hover { color: var(--ink); border-color: var(--accent); }
-      .theme-toggle .icon-sun, .theme-toggle .icon-moon { width: 18px; height: 18px; flex-shrink: 0; }
-      .theme-toggle .icon-sun { display: none; }
-      [data-theme="dark"] .theme-toggle .icon-sun { display: inline-block; }
-      [data-theme="dark"] .theme-toggle .icon-moon { display: none; }
-      .btn-logout {
-        background: none;
-        border: 1px solid var(--line);
-        color: var(--muted);
-        font-size: 12px;
-        height: 32px;
-        padding: 0 12px;
-        border-radius: 6px;
-        cursor: pointer;
+
+      ::-webkit-scrollbar-track {
+        background: var(--soft);
+        border-radius: 999px;
       }
-      .btn-logout:hover { color: var(--danger); border-color: var(--danger); }
-      /* ---- login overlay ---- */
-      .login-overlay {
-        display: none;
-        position: fixed;
-        inset: 0;
-        z-index: 1000;
-        background: var(--bg);
-        align-items: center;
-        justify-content: center;
+
+      ::-webkit-scrollbar-thumb {
+        background: var(--muted);
+        border-radius: 999px;
       }
-      .login-overlay.show { display: flex; }
-      .login-card {
-        width: 100%;
-        max-width: 380px;
-        padding: 32px;
-        background: var(--panel);
-        border: 1px solid var(--line);
-        border-radius: 10px;
-        text-align: center;
-      }
-      .login-card h2 { font-size: 20px; font-weight: 700; margin: 0 0 6px; color: var(--ink); }
-      .login-card p { font-size: 13px; color: var(--muted); margin-bottom: 20px; }
-      .login-card input { margin-bottom: 14px; text-align: center; font-size: 15px; letter-spacing: 1px; }
-      .login-error { font-size: 13px; color: var(--danger); min-height: 20px; margin-bottom: 10px; }
-      .login-card .btn-primary { width: 100%; background: var(--accent); color: #fff; border: none; height: 42px; border-radius: 6px; font-weight: 800; cursor: pointer; }
-      .login-card .btn-primary:disabled { opacity: 0.45; cursor: not-allowed; }
-      * { box-sizing: border-box; }
-      /* ---- custom scrollbar ---- */
-      ::-webkit-scrollbar { width: 8px; height: 8px; }
-      ::-webkit-scrollbar-track { background: var(--soft); border-radius: 4px; }
-      ::-webkit-scrollbar-thumb { background: var(--muted); border-radius: 4px; }
-      ::-webkit-scrollbar-thumb:hover { background: var(--accent); }
-      * { scrollbar-width: thin; scrollbar-color: var(--muted) var(--soft); }
+
       body {
         margin: 0;
         min-height: 100vh;
         background: var(--bg);
+        background-image: var(--bg-layer);
         color: var(--ink);
         font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
       }
-      main { width: min(980px, calc(100vw - 32px)); margin: 0 auto; padding: 32px 0; }
-      header { display: flex; justify-content: space-between; gap: 18px; align-items: end; margin-bottom: 16px; }
-      h1 { margin: 0 0 8px; font-size: 30px; line-height: 1.15; }
-      p { margin: 0; color: var(--muted); line-height: 1.55; }
-      .stats { display: grid; grid-template-columns: repeat(3, minmax(92px, 1fr)); gap: 8px; min-width: 320px; }
-      .stat { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
-      .stat strong { display: block; font-size: 18px; }
-      .stat span { color: var(--muted); font-size: 12px; }
-      .tool, .result, .log-panel {
-        display: grid;
-        gap: 14px;
-        padding: 18px;
-        background: var(--panel);
-        border: 1px solid var(--line);
-        border-radius: 10px;
-      }
-      label { display: block; margin-bottom: 8px; font-size: 13px; font-weight: 700; }
-      textarea, input, select {
-        width: 100%;
-        min-height: 42px;
-        border: 1px solid var(--line);
-        border-radius: 6px;
-        background: #fff;
-        color: var(--ink);
+
+      button,
+      input,
+      select,
+      textarea {
         font: inherit;
-        padding: 10px 12px;
-        outline: none;
       }
-      textarea { min-height: 130px; resize: vertical; }
-      textarea.proxy-list { min-height: 70px; }
-      textarea:focus, input:focus, select:focus {
-        border-color: var(--accent);
-        box-shadow: 0 0 0 3px rgba(8, 116, 67, 0.14);
+
+      .top-bar {
+        position: fixed;
+        top: 16px;
+        right: 16px;
+        z-index: 10;
+        display: flex;
+        align-items: center;
+        gap: 10px;
       }
-      .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-      details { border-top: 1px solid var(--line); padding-top: 12px; }
-      summary { cursor: pointer; color: var(--muted); font-size: 14px; }
-      .actions, .result-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-      button, a.button {
+
+      .chrome-btn {
         display: inline-flex;
         align-items: center;
         justify-content: center;
+        min-width: 42px;
         min-height: 42px;
+        padding: 0 14px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: var(--panel);
+        backdrop-filter: blur(18px);
+        color: var(--muted);
+        box-shadow: var(--shadow);
+        cursor: pointer;
+        transition: transform 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+      }
+
+      .chrome-btn:hover {
+        transform: translateY(-1px);
+        border-color: var(--accent);
+        color: var(--ink);
+      }
+
+      .chrome-btn svg {
+        width: 18px;
+        height: 18px;
+      }
+
+      .theme-toggle .icon-sun {
+        display: none;
+      }
+
+      [data-theme="dark"] .theme-toggle .icon-sun {
+        display: inline-block;
+      }
+
+      [data-theme="dark"] .theme-toggle .icon-moon {
+        display: none;
+      }
+
+      .logout-btn:hover {
+        border-color: var(--danger);
+        color: var(--danger);
+      }
+
+      .login-overlay {
+        display: none;
+        position: fixed;
+        inset: 0;
+        z-index: 20;
+        background: rgba(8, 17, 26, 0.36);
+        backdrop-filter: blur(14px);
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+      }
+
+      .login-overlay.show {
+        display: flex;
+      }
+
+      .login-card {
+        width: min(100%, 400px);
+        padding: 32px;
+        border: 1px solid var(--line);
+        border-radius: 24px;
+        background: var(--panel);
+        backdrop-filter: blur(18px);
+        box-shadow: var(--shadow);
+      }
+
+      .login-card h2 {
+        margin: 0 0 8px;
+        font-size: 24px;
+      }
+
+      .login-card p {
+        margin: 0 0 20px;
+        color: var(--muted);
+        line-height: 1.55;
+      }
+
+      .login-card input {
+        width: 100%;
+        margin-bottom: 14px;
+        text-align: center;
+        letter-spacing: 0.8px;
+      }
+
+      .login-error {
+        min-height: 20px;
+        margin-bottom: 10px;
+        color: var(--danger);
+        font-size: 13px;
+      }
+
+      main {
+        width: min(1220px, calc(100vw - 32px));
+        margin: 0 auto;
+        padding: 36px 0 42px;
+      }
+
+      .hero {
+        display: grid;
+        grid-template-columns: minmax(0, 1.35fr) minmax(320px, 0.85fr);
+        gap: 18px;
+        margin-bottom: 18px;
+      }
+
+      .page-shell {
+        display: grid;
+        grid-template-columns: minmax(0, 1.15fr) minmax(360px, 0.85fr);
+        gap: 18px;
+        align-items: start;
+      }
+
+      .stack,
+      .side-stack {
+        display: grid;
+        gap: 18px;
+      }
+
+      .panel {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 24px;
+        backdrop-filter: blur(18px);
+        box-shadow: var(--shadow);
+      }
+
+      .panel-pad {
+        padding: 22px;
+      }
+
+      .hero-card {
+        display: grid;
+        gap: 16px;
+        min-height: 220px;
+      }
+
+      .hero-badge,
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        width: fit-content;
+        padding: 7px 12px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 800;
+      }
+
+      .hero-badge {
+        background: var(--accent-soft);
+        color: var(--accent);
+      }
+
+      .pill {
+        background: var(--blue-soft);
+        color: var(--blue);
+      }
+
+      h1 {
+        margin: 0 0 10px;
+        font-size: 34px;
+        line-height: 1.08;
+      }
+
+      h2,
+      h3 {
+        margin: 0;
+        font-size: 18px;
+      }
+
+      p {
+        margin: 0;
+        color: var(--muted);
+        line-height: 1.6;
+      }
+
+      .hero-tips {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+      }
+
+      .tip {
+        padding: 14px;
+        border-radius: 18px;
+        border: 1px solid var(--line);
+        background: var(--soft);
+      }
+
+      .tip strong {
+        display: block;
+        margin-bottom: 4px;
+        font-size: 13px;
+      }
+
+      .tip span {
+        color: var(--muted);
+        font-size: 13px;
+        line-height: 1.55;
+      }
+
+      .stats {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 12px;
+      }
+
+      .stat {
+        padding: 16px;
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        background: var(--soft);
+      }
+
+      .stat strong {
+        display: block;
+        margin-bottom: 6px;
+        font-size: 20px;
+      }
+
+      .stat span {
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 1.5;
+      }
+
+      .panel-head {
+        display: flex;
+        justify-content: space-between;
+        gap: 14px;
+        align-items: start;
+      }
+
+      .panel-title {
+        display: grid;
+        gap: 6px;
+      }
+
+      .panel-title p {
+        font-size: 13px;
+      }
+
+      .field {
+        display: grid;
+        gap: 8px;
+      }
+
+      label {
+        display: block;
+        font-size: 13px;
+        font-weight: 800;
+      }
+
+      input,
+      select,
+      textarea {
+        width: 100%;
+        border-radius: 14px;
+      }
+
+      input,
+      select,
+      textarea {
+        border: 1px solid var(--line);
+        background: var(--panel-solid);
+        color: var(--ink);
+        padding: 12px 14px;
+        outline: none;
+        transition: border-color 0.18s ease, box-shadow 0.18s ease;
+      }
+
+      textarea {
+        min-height: 138px;
+        resize: vertical;
+      }
+
+      textarea.proxy-list {
+        min-height: 92px;
+      }
+
+      input:focus,
+      select:focus,
+      textarea:focus {
+        border-color: var(--accent);
+        box-shadow: 0 0 0 4px var(--accent-soft);
+      }
+
+      .form-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 12px;
+      }
+
+      .proxy-grid,
+      .result-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+      }
+
+      .subtle,
+      .token-meta,
+      .field-hint {
+        min-height: 20px;
+        color: var(--muted);
+        font-size: 13px;
+        line-height: 1.55;
+      }
+
+      details {
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        background: var(--soft);
+        padding: 14px 16px;
+      }
+
+      summary {
+        cursor: pointer;
+        color: var(--muted);
+        font-size: 14px;
+        font-weight: 700;
+      }
+
+      .proxy-note,
+      .notice {
+        padding: 14px 16px;
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        background: linear-gradient(180deg, var(--soft), transparent);
+      }
+
+      .proxy-note {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .notice {
+        color: var(--muted);
+        line-height: 1.6;
+        font-size: 13px;
+      }
+
+      .inline-code {
+        padding: 2px 6px;
+        border-radius: 8px;
+        border: 1px solid var(--line);
+        background: var(--soft);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+        font-size: 12px;
+      }
+
+      .actions,
+      .result-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: center;
+      }
+
+      button,
+      a.button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: auto;
+        min-height: 46px;
         border: 0;
-        border-radius: 6px;
-        padding: 0 16px;
+        padding: 0 18px;
         background: var(--accent);
         color: #fff;
-        font: inherit;
         font-weight: 800;
         text-decoration: none;
         cursor: pointer;
+        transition: transform 0.18s ease, opacity 0.18s ease, background 0.18s ease;
       }
-      button:hover, a.button:hover { background: var(--accent-dark); }
-      button.secondary, a.button.secondary { background: var(--soft); color: var(--ink); }
-      button.secondary:hover, a.button.secondary:hover { background: #e1e8ee; }
-      a.button.blue { background: var(--blue); }
-      button:disabled, a.button.disabled { pointer-events: none; cursor: wait; opacity: 0.62; }
-      .status { min-height: 24px; color: var(--muted); }
-      .status.error { color: var(--danger); }
-      .progress-card { display: none; gap: 12px; padding: 14px 16px 16px; border: 1px solid var(--line); border-radius: 14px; background: #fbfcfd; }
-      .progress-card.show { display: grid; }
-      .progress-head { display: flex; justify-content: space-between; gap: 12px; color: #344054; font-weight: 700; }
-      .progress-percent { color: var(--muted); }
-      .progress-track { height: 12px; overflow: hidden; border-radius: 999px; background: #e9eef5; }
-      .progress-fill { width: 0; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #071419, #18b58b); transition: width 180ms ease; }
-      .progress-steps { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; color: var(--muted); font-size: 14px; }
-      .progress-step.active { color: #1d2939; font-weight: 800; }
-      .progress-step.done { color: #099250; }
-      .result { display: none; margin-top: 2px; }
-      .result.show { display: grid; }
-      .row { display: grid; gap: 6px; }
-      code { display: block; overflow-wrap: anywhere; white-space: pre-wrap; padding: 12px; border-radius: 6px; background: var(--soft); color: #101828; line-height: 1.45; }
-      #liveLog { max-height: 360px; overflow: auto; }
-      #proxyPoolLog { max-height: 220px; overflow: auto; }
-      .token-meta { min-height: 22px; color: var(--muted); font-size: 13px; }
-      /* ---- process timeline ---- */
-      #processTimeline { position: relative; padding-left: 28px; }
-      .proc-step { position: relative; padding-bottom: 16px; }
-      .proc-step:last-child { padding-bottom: 0; }
-      .proc-step .proc-dot {
-        position: absolute; left: -24px; top: 4px;
-        width: 14px; height: 14px; border-radius: 50%;
-        background: var(--line); border: 2px solid #fff;
-        box-shadow: 0 0 0 2px var(--line);
-        transition: background 0.25s, box-shadow 0.25s;
-        z-index: 1;
+
+      button:hover,
+      a.button:hover {
+        background: var(--accent-dark);
+        transform: translateY(-1px);
       }
-      .proc-step.active .proc-dot { background: var(--blue); box-shadow: 0 0 0 2px var(--blue); animation: pulse 1.2s infinite; }
-      .proc-step.done .proc-dot { background: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
-      .proc-step.error .proc-dot { background: var(--danger); box-shadow: 0 0 0 2px var(--danger); }
+
+      button.secondary,
+      a.button.secondary {
+        background: var(--soft);
+        color: var(--ink);
+        border: 1px solid var(--line);
+      }
+
+      button.secondary:hover,
+      a.button.secondary:hover {
+        background: var(--soft-2);
+      }
+
+      a.button.blue {
+        background: var(--blue);
+      }
+
+      button:disabled,
+      a.button.disabled {
+        pointer-events: none;
+        opacity: 0.62;
+      }
+
+      .status {
+        min-height: 22px;
+        color: var(--muted);
+        font-size: 13px;
+        line-height: 1.5;
+      }
+
+      .status.error {
+        color: var(--danger);
+      }
+
+      .progress-card {
+        display: none;
+        gap: 12px;
+        padding: 18px;
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        background: var(--soft);
+      }
+
+      .progress-card.show {
+        display: grid;
+      }
+
+      .progress-head {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        font-weight: 700;
+      }
+
+      .progress-percent {
+        color: var(--muted);
+      }
+
+      .progress-track {
+        height: 12px;
+        overflow: hidden;
+        border-radius: 999px;
+        background: #e6edf5;
+      }
+
+      .progress-fill {
+        width: 0;
+        height: 100%;
+        border-radius: inherit;
+        background: linear-gradient(90deg, #0f172a, #0ea56c);
+        transition: width 0.18s ease;
+      }
+
+      .progress-steps {
+        display: grid;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        gap: 8px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+
+      .progress-step.done {
+        color: var(--accent);
+      }
+
+      .progress-step.active {
+        color: var(--ink);
+        font-weight: 800;
+      }
+
+      #processTimeline {
+        position: relative;
+        padding-left: 28px;
+      }
+
+      .proc-step {
+        position: relative;
+        padding-bottom: 16px;
+      }
+
+      .proc-step:last-child {
+        padding-bottom: 0;
+      }
+
       .proc-step::before {
-        content: ""; position: absolute; left: -18px; top: 18px;
-        width: 2px; height: calc(100% - 2px);
+        content: "";
+        position: absolute;
+        left: -18px;
+        top: 18px;
+        width: 2px;
+        height: calc(100% - 2px);
         background: var(--line);
       }
-      .proc-step:last-child::before { display: none; }
-      .proc-step.done::before { background: var(--accent); }
-      .proc-step.error::before { background: var(--danger); }
-      .proc-body { padding: 2px 0; }
-      .proc-head { display: flex; gap: 12px; align-items: baseline; }
-      .proc-name { font-weight: 700; font-size: 14px; }
-      .proc-time { color: var(--muted); font-size: 12px; }
-      .proc-detail { margin-top: 4px; font-size: 13px; color: var(--muted); line-height: 1.5; }
-      .proc-step.active .proc-name { color: var(--blue); }
-      .proc-step.done .proc-name { color: var(--accent); }
-      .proc-step.error .proc-name { color: var(--danger); }
-      .proc-step .proc-retry { display: none; margin-top: 6px; padding: 6px 8px; border-radius: 4px; font-size: 12px; background: #fff3cd; color: #856404; }
-      .proc-step.retry .proc-retry { display: block; }
-      @keyframes pulse { 0%,100%{box-shadow:0 0 0 2px var(--blue)} 50%{box-shadow:0 0 0 5px rgba(21,94,239,0.3)} }
+
+      .proc-step:last-child::before {
+        display: none;
+      }
+
+      .proc-dot {
+        position: absolute;
+        left: -24px;
+        top: 4px;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: var(--line);
+        border: 2px solid var(--panel-solid);
+        box-shadow: 0 0 0 2px var(--line);
+        transition: background 0.18s ease, box-shadow 0.18s ease;
+        z-index: 1;
+      }
+
+      .proc-body {
+        padding: 2px 0;
+      }
+
+      .proc-head {
+        display: flex;
+        gap: 12px;
+        align-items: baseline;
+      }
+
+      .proc-name {
+        font-size: 14px;
+        font-weight: 800;
+      }
+
+      .proc-time {
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      .proc-detail {
+        margin-top: 4px;
+        color: var(--muted);
+        font-size: 13px;
+        line-height: 1.55;
+      }
+
+      .proc-step.active .proc-dot {
+        background: var(--blue);
+        box-shadow: 0 0 0 2px var(--blue);
+        animation: pulse 1.2s infinite;
+      }
+
+      .proc-step.done .proc-dot {
+        background: var(--accent);
+        box-shadow: 0 0 0 2px var(--accent);
+      }
+
+      .proc-step.error .proc-dot {
+        background: var(--danger);
+        box-shadow: 0 0 0 2px var(--danger);
+      }
+
+      .proc-step.done::before {
+        background: var(--accent);
+      }
+
+      .proc-step.error::before {
+        background: var(--danger);
+      }
+
+      .proc-step.active .proc-name {
+        color: var(--blue);
+      }
+
+      .proc-step.done .proc-name {
+        color: var(--accent);
+      }
+
+      .proc-step.error .proc-name {
+        color: var(--danger);
+      }
+
+      .proc-retry {
+        display: none;
+        margin-top: 6px;
+        padding: 8px 10px;
+        border-radius: 10px;
+        background: #fff3cd;
+        color: #856404;
+        font-size: 12px;
+      }
+
+      .proc-step.retry .proc-retry {
+        display: block;
+      }
+
+      code {
+        display: block;
+        overflow-wrap: anywhere;
+        white-space: pre-wrap;
+        padding: 14px;
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        background: var(--soft);
+        color: var(--ink);
+        line-height: 1.58;
+      }
+
+      #liveLog {
+        max-height: 560px;
+        overflow: auto;
+        background: #07111b;
+        color: #d8f3e2;
+        border-color: rgba(63, 185, 80, 0.18);
+      }
+
+      #proxyPoolLog {
+        max-height: 240px;
+        overflow: auto;
+      }
+
+      .log-meta {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      .result {
+        display: none;
+        gap: 14px;
+      }
+
+      .result.show {
+        display: grid;
+      }
+
+      .login-card button {
+        width: 100%;
+      }
+
+      .row {
+        display: grid;
+        gap: 6px;
+      }
+
+      @keyframes pulse {
+        0%, 100% { box-shadow: 0 0 0 2px var(--blue); }
+        50% { box-shadow: 0 0 0 5px rgba(37, 99, 235, 0.28); }
+      }
+
+      @media (max-width: 1080px) {
+        .hero,
+        .page-shell {
+          grid-template-columns: 1fr;
+        }
+      }
+
       @media (max-width: 840px) {
-        main { width: min(100vw - 24px, 980px); padding: 24px 0; }
-        header { display: grid; align-items: start; }
-        .stats { min-width: 0; width: 100%; }
-        .grid { grid-template-columns: 1fr; }
+        main {
+          width: min(100vw - 20px, 1220px);
+          padding: 20px 0 32px;
+        }
+
+        .top-bar {
+          top: 12px;
+          right: 12px;
+        }
+
+        h1 {
+          font-size: 28px;
+        }
+
+        .hero-tips,
+        .stats,
+        .form-grid,
+        .proxy-grid,
+        .result-grid,
+        .progress-steps {
+          grid-template-columns: 1fr;
+        }
+
+        .panel-pad {
+          padding: 18px;
+        }
+
+        .panel {
+          border-radius: 20px;
+        }
       }
     </style>
   </head>
   <body>
     <div class="top-bar">
-      <button class="btn-logout" id="logoutBtn" type="button" style="display:none;">退出</button>
-      <button class="theme-toggle" id="themeToggle" type="button" aria-label="切换主题">
-        <svg class="icon-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-        <svg class="icon-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+      <button class="chrome-btn logout-btn" id="logoutBtn" type="button" style="display:none;">退出</button>
+      <button class="chrome-btn theme-toggle" id="themeToggle" type="button" aria-label="切换主题">
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3A7 7 0 0 0 21 12.79z"></path></svg>
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
       </button>
     </div>
 
-    <!-- login overlay -->
     <div class="login-overlay" id="loginOverlay">
       <div class="login-card">
         <h2>访问验证</h2>
-        <p>请输入密码以继续使用</p>
+        <p>输入密码后继续使用本地提取器。</p>
         <input id="loginPassword" type="password" placeholder="输入密码" autocomplete="current-password" />
         <div class="login-error" id="loginError"></div>
-        <button class="btn-primary" id="loginBtn" type="button">确认</button>
+        <button id="loginBtn" type="button">确认进入</button>
       </div>
     </div>
 
     <main id="mainContent">
-      <header>
-        <div>
-          <h1>本地支付长链生成器</h1>
-          <p>本地运行，支持固定代理或 Kookeey 动态 API。检测按钮现在只做快速出口 IP 检测。</p>
-        </div>
-        <div class="stats" aria-label="local stats">
-          <div class="stat"><strong>本地</strong><span>Token 不保存</span></div>
-          <div class="stat"><strong>长链</strong><span>pay.openai.com</span></div>
-          <div class="stat"><strong>代理</strong><span>动态 API / 手动</span></div>
-        </div>
-      </header>
-
-      <section class="tool">
-        <div>
-          <label for="accessToken">Access Token（批量模式：每行一个 token，或粘贴 JSON 数组）</label>
-          <textarea id="accessToken" autocomplete="off" spellcheck="false" placeholder="单号：粘贴一个 token&#10;批量：每行一个 token，或用 JSON 数组 [&quot;token1&quot;, &quot;token2&quot;]"></textarea>
-          <div id="tokenMeta" class="token-meta"></div>
-        </div>
-
-        <div class="grid">
+      <section class="hero">
+        <div class="panel panel-pad hero-card">
+          <span class="hero-badge">Local only · PayPal BA</span>
           <div>
-            <label for="extractMode">提取模式</label>
-            <select id="extractMode">
-              <option value="2" selected>模式2 - 通用（所有资格号）</option>
-              <option value="1">模式1 - 仅手机号未绑邮箱</option>
-            </select>
+            <h1>本地 PayPal 长链提取器</h1>
+            <p>前端只保留当前有效流程：JP 代理负责 Checkout / Approve，US 代理负责 Stripe / Provider。旧的多余代理入口已经从页面拿掉，减少误填和串流程。</p>
           </div>
-          <div>
-            <label for="linkType">链路类型</label>
-            <select id="linkType">
-              <option value="hosted">支付长链</option>
-              <option value="paypal" selected>PP 链提取</option>
-              <option value="gopay">GoPay 链提取</option>
-            </select>
-          </div>
-          <div>
-            <label for="checkoutMode">支付页模式</label>
-            <select id="checkoutMode">
-              <option value="hosted" selected>hosted</option>
-            </select>
-          </div>
-          <div>
-            <label for="paymentLocale">支付页语言</label>
-            <select id="paymentLocale">
-              <option value="en" selected>English</option>
-              <option value="zh-CN">简体中文</option>
-              <option value="zh-TW">繁体中文</option>
-              <option value="ja">日本语</option>
-              <option value="ko">한국어</option>
-              <option value="de">Deutsch</option>
-              <option value="fr">Français</option>
-              <option value="es">Español</option>
-              <option value="id">Indonesia</option>
-              <option value="pt-BR">Português</option>
-            </select>
-          </div>
-          <div>
-            <label for="billingCountry">地区</label>
-            <select id="billingCountry"></select>
-          </div>
-          <div>
-            <label for="currency">币种</label>
-            <input id="currency" readonly />
-          </div>
-          <div>
-            <label for="paymentEmail">付款邮箱</label>
-            <input id="paymentEmail" type="email" placeholder="留空随机生成" />
-          </div>
-          <div>
-            <label for="proxy">自定义出口代理</label>
-            <textarea id="proxy" class="proxy-list" placeholder="固定代理，一行一个。动态 API 模式建议留空。"></textarea>
-          </div>
-          <div>
-            <label for="dynamicProxyApi">Kookeey 动态 API</label>
-            <textarea id="dynamicProxyApi" class="proxy-list" autocomplete="off" spellcheck="false" placeholder="粘贴 pickdynamicips 链接。检测时会先提取代理，再测出口 IP。"></textarea>
-          </div>
-        </div>
-
-        <div class="grid">
-          <div>
-            <label for="checkoutProxy">日本代理（Checkout / Approve）</label>
-            <textarea id="checkoutProxy" class="proxy-list" autocomplete="off" spellcheck="false" placeholder="http://user:pass@host:port&#10;socks5h://user:pass@host:port"></textarea>
-          </div>
-          <div>
-            <label for="providerProxy">美国代理（Stripe / PayPal Provider）</label>
-            <textarea id="providerProxy" class="proxy-list" autocomplete="off" spellcheck="false" placeholder="http://user:pass@host:port&#10;socks5h://user:pass@host:port"></textarea>
-          </div>
-        </div>
-        <div class="token-meta">代理格式：<code>http://user:pass@host:port</code> / <code>socks5://user:pass@host:port</code> / <code>socks5h://user:pass@host:port</code>；也可以粘贴 Kookeey pickdynamicips 动态 API。</div>
-
-        <details>
-          <summary>高级选项</summary>
-          <div class="grid">
-            <div>
-              <label for="stripeKey">Stripe Publishable Key</label>
-              <input id="stripeKey" placeholder="pk_live_..." />
+          <div class="hero-tips">
+            <div class="tip">
+              <strong>目标结果</strong>
+              <span>`paypal.com/agreements/approve?ba_token=BA-...` 这种真实 BA 长链。</span>
             </div>
-            <div>
-              <label for="deviceId">Device ID</label>
-              <input id="deviceId" placeholder="留空自动生成" />
-            </div>
-            <div>
-              <label for="userAgent">User Agent</label>
-              <input id="userAgent" placeholder="留空使用默认 Chrome UA" />
-            </div>
-            <div>
-              <label for="dynamicProxyRetries">动态网络重试次数</label>
-              <input id="dynamicProxyRetries" type="number" min="1" max="10" value="10" />
+            <div class="tip">
+              <strong>核心链路</strong>
+              <span>保留现有接口、流式日志和结果结构，只做 UI 和输入面的收口。</span>
             </div>
           </div>
-        </details>
-
-        <div class="actions">
-          <button id="generate">提取 PP 链</button>
-          <button id="checkProxy" class="secondary" type="button">检测代理</button>
-          <button id="saveProxy" class="secondary" type="button">保存代理</button>
-          <button id="clearProxy" class="secondary" type="button">清除保存</button>
-          <span id="status" class="status">等待开始</span>
         </div>
-
-        <div style="margin-top:12px; padding:10px 14px; background:var(--soft); border:1px solid var(--line); border-radius:6px; font-size:14px; color:var(--muted); line-height:1.5; font-weight:600;">
-          💡 确认账号拥有试用资格且符合所选模式要求后，遇到红字报错可多试几次，多次重试后几乎100%会成功
-        </div>
-
-        <div id="progressCard" class="progress-card" aria-live="polite">
-          <div class="progress-head">
-            <span id="progressTitle">请求准备中</span>
-            <span id="progressPercent" class="progress-percent">0%</span>
+        <div class="stats">
+          <div class="panel panel-pad stat">
+            <strong>本地</strong>
+            <span>Token 不落盘。页面只保存你主动点“保存代理”的 JP / US 代理。</span>
           </div>
-          <div class="progress-track"><div id="progressFill" class="progress-fill"></div></div>
-          <div class="progress-steps">
-            <span class="progress-step" data-step="0">连通性测试</span>
-            <span class="progress-step" data-step="1">Checkout</span>
-            <span class="progress-step" data-step="2">Stripe Init</span>
-            <span class="progress-step" data-step="3">检验优惠券</span>
-            <span class="progress-step" data-step="4">切换US代理</span>
-            <span class="progress-step" data-step="5">Provider</span>
+          <div class="panel panel-pad stat">
+            <strong>JP + US</strong>
+            <span>两个阶段分开填，避免旧版“一把梭”的代理输入干扰定位。</span>
           </div>
-        </div>
-
-        <div class="log-panel" id="processPanel">
-          <label>过程</label>
-          <div id="processTimeline">
-            <div class="proc-step" data-stage="check-proxy">
-              <span class="proc-dot"></span>
-              <div class="proc-body">
-                <div class="proc-head"><span class="proc-name">1. 连通性测试</span><span class="proc-time"></span></div>
-                <div class="proc-detail"></div>
-              </div>
-            </div>
-            <div class="proc-step" data-stage="checkout">
-              <span class="proc-dot"></span>
-              <div class="proc-body">
-                <div class="proc-head"><span class="proc-name">2. Checkout Session</span><span class="proc-time"></span></div>
-                <div class="proc-detail"></div>
-              </div>
-            </div>
-            <div class="proc-step" data-stage="stripe">
-              <span class="proc-dot"></span>
-              <div class="proc-body">
-                <div class="proc-head"><span class="proc-name">3. Stripe Init</span><span class="proc-time"></span></div>
-                <div class="proc-detail"></div>
-              </div>
-            </div>
-            <div class="proc-step" data-stage="pm-confirm">
-              <span class="proc-dot"></span>
-              <div class="proc-body">
-                <div class="proc-head"><span class="proc-name">4. 检验优惠券</span><span class="proc-time"></span></div>
-                <div class="proc-detail"></div>
-              </div>
-            </div>
-            <div class="proc-step" data-stage="approve">
-              <span class="proc-dot"></span>
-              <div class="proc-body">
-                <div class="proc-head"><span class="proc-name">5. 切换US代理</span><span class="proc-time"></span></div>
-                <div class="proc-detail"></div>
-              </div>
-            </div>
-            <div class="proc-step" data-stage="provider">
-              <span class="proc-dot"></span>
-              <div class="proc-body">
-                <div class="proc-head"><span class="proc-name">6. Provider</span><span class="proc-time"></span></div>
-                <div class="proc-detail"></div>
-              </div>
-            </div>
+          <div class="panel panel-pad stat">
+            <strong>日志</strong>
+            <span>时间线、流式日志、代理池诊断分开看，问题点更好定位。</span>
           </div>
-          <div style="margin-top:14px;">
-            <label>实时日志（每一步都会显示）</label>
-            <code id="liveLog" style="max-height:500px;overflow:auto;display:block;">等待开始…</code>
-          </div>
-        </div>
-
-        <div class="log-panel">
-          <label>代理池</label>
-          <code id="currentProxy">当前代理：等待开始</code>
-          <code id="proxyPoolLog">等待代理</code>
-        </div>
-
-        <div id="result" class="result">
-          <div class="result-actions">
-            <a id="openLink" class="button blue disabled" target="_blank" rel="noopener">跳转长链</a>
-            <button id="copy" class="secondary" type="button" disabled>复制长链</button>
-          </div>
-          <div class="row"><label>最终可复制链接</label><code id="longUrl"></code></div>
-          <div class="row"><label>链接完整性</label><code id="linkMeta"></code></div>
-          <div class="row"><label>Hosted 长链（pay.openai.com）</label><code id="hostedUrl"></code></div>
-          <div class="row"><label>CS ID / 地区 / 币种 / 类型</label><code id="summary"></code></div>
-          <div class="row"><label>提取状态</label><code id="extractStatus"></code></div>
-          <div class="row"><label>Provider Redirect URL</label><code id="providerUrl"></code></div>
-          <div class="row"><label>Stripe Redirect URL</label><code id="stripeRedirectUrl"></code></div>
-          <div class="row"><label>原始 Stripe URL</label><code id="stripeUrl"></code></div>
         </div>
       </section>
+
+      <div class="page-shell">
+        <div class="stack">
+          <section class="panel panel-pad">
+            <div class="panel-head">
+              <div class="panel-title">
+                <h2>提取参数</h2>
+                <p>只保留当前会用到的入口，其他参数都收在高级项里。</p>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="accessToken">Access Token / Session JSON</label>
+              <textarea id="accessToken" autocomplete="off" spellcheck="false" placeholder="单个 token：直接粘贴&#10;批量：每行一个 token，或 JSON 数组 [&quot;token1&quot;, &quot;token2&quot;]&#10;session JSON：粘贴完整结构，页面只识别 accessToken"></textarea>
+              <div id="tokenMeta" class="token-meta"></div>
+            </div>
+
+            <div class="form-grid">
+              <div class="field">
+                <label for="extractMode">提取模式</label>
+                <select id="extractMode">
+                  <option value="2" selected>模式 2 · 通用</option>
+                  <option value="1">模式 1 · 仅手机号未绑邮箱</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="linkType">链路类型</label>
+                <select id="linkType">
+                  <option value="hosted">支付长链</option>
+                  <option value="paypal" selected>PayPal 长链</option>
+                  <option value="gopay">GoPay 长链</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="checkoutMode">Checkout 模式</label>
+                <select id="checkoutMode">
+                  <option value="hosted" selected>hosted</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="paymentLocale">支付页语言</label>
+                <select id="paymentLocale">
+                  <option value="en" selected>English</option>
+                  <option value="zh-CN">简体中文</option>
+                  <option value="zh-TW">繁体中文</option>
+                  <option value="ja">日本语</option>
+                  <option value="ko">한국어</option>
+                  <option value="de">Deutsch</option>
+                  <option value="fr">Français</option>
+                  <option value="es">Español</option>
+                  <option value="id">Indonesia</option>
+                  <option value="pt-BR">Português</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="billingCountry">账单地区</label>
+                <select id="billingCountry"></select>
+              </div>
+              <div class="field">
+                <label for="currency">币种</label>
+                <input id="currency" readonly />
+              </div>
+              <div class="field">
+                <label for="paymentEmail">付款邮箱</label>
+                <input id="paymentEmail" type="email" placeholder="留空则随机生成" />
+              </div>
+            </div>
+
+            <div class="proxy-grid">
+              <div class="field">
+                <label for="checkoutProxy">日本代理 · Checkout / Approve</label>
+                <textarea id="checkoutProxy" class="proxy-list" autocomplete="off" spellcheck="false" placeholder="任选一种：&#10;1. https://www.kookeey.com/pickdynamicips?...gate=jp...&#10;2. gate-jp.kookeey.info:1000:user:pass&#10;3. http://user:pass@host:port"></textarea>
+                <div class="field-hint">支持 API 链接、Kookeey 四段式串、完整 HTTP 代理 URL。</div>
+              </div>
+              <div class="field">
+                <label for="providerProxy">美国代理 · Stripe / Provider</label>
+                <textarea id="providerProxy" class="proxy-list" autocomplete="off" spellcheck="false" placeholder="任选一种：&#10;1. https://www.kookeey.com/pickdynamicips?...gate=us...&#10;2. gate-us.kookeey.info:1000:user:pass&#10;3. http://user:pass@host:port"></textarea>
+                <div class="field-hint">支持 API 链接、Kookeey 四段式串、完整 HTTP 代理 URL。</div>
+              </div>
+            </div>
+
+            <div class="proxy-note">
+              <span class="pill">HTTP Only</span>
+              <div class="subtle">同一个输入框里可直接贴 <span class="inline-code">pickdynamicips API</span>、<span class="inline-code">gate-host:port:user:pass</span> 或 <span class="inline-code">http://user:pass@host:port</span>。</div>
+            </div>
+
+            <details>
+              <summary>高级参数</summary>
+              <div class="form-grid" style="margin-top: 12px;">
+                <div class="field">
+                  <label for="stripeKey">Stripe Publishable Key</label>
+                  <input id="stripeKey" placeholder="pk_live_..." />
+                </div>
+                <div class="field">
+                  <label for="deviceId">Device ID</label>
+                  <input id="deviceId" placeholder="留空自动生成" />
+                </div>
+                <div class="field">
+                  <label for="userAgent">User Agent</label>
+                  <input id="userAgent" placeholder="留空使用默认 Chrome UA" />
+                </div>
+              </div>
+            </details>
+
+            <div class="actions">
+              <button id="generate">提取 PP 长链</button>
+              <button id="checkProxy" class="secondary" type="button">检测代理</button>
+              <button id="saveProxy" class="secondary" type="button">保存代理</button>
+              <button id="clearProxy" class="secondary" type="button">清空保存</button>
+            </div>
+            <div id="status" class="status">等待开始</div>
+
+            <div class="notice">
+              先确认账号本身有资格，再结合右侧时间线和实时日志看卡点。现在页面只围绕 JP / US 这条有效路径展开，避免把核心链路带偏。
+            </div>
+          </section>
+
+          <section id="result" class="panel panel-pad result">
+            <div class="panel-head">
+              <div class="panel-title">
+                <h3>提取结果</h3>
+                <p>优先看最终长链和 Provider Redirect URL。</p>
+              </div>
+              <div class="result-actions">
+                <a id="openLink" class="button blue disabled" target="_blank" rel="noopener">打开长链</a>
+                <button id="copy" class="secondary" type="button" disabled>复制长链</button>
+              </div>
+            </div>
+            <div class="row"><label>最终可复制链接</label><code id="longUrl"></code></div>
+            <div class="row"><label>链接完整性</label><code id="linkMeta"></code></div>
+            <div class="result-grid">
+              <div class="row"><label>Hosted 长链</label><code id="hostedUrl"></code></div>
+              <div class="row"><label>CS ID / 地区 / 币种 / 类型</label><code id="summary"></code></div>
+            </div>
+            <div class="row"><label>提取状态</label><code id="extractStatus"></code></div>
+            <div class="row"><label>Provider Redirect URL</label><code id="providerUrl"></code></div>
+            <div class="row"><label>Stripe Redirect URL</label><code id="stripeRedirectUrl"></code></div>
+            <div class="row"><label>原始 Stripe URL</label><code id="stripeUrl"></code></div>
+          </section>
+        </div>
+
+        <div class="side-stack">
+          <section class="panel panel-pad">
+            <div class="panel-head">
+              <div class="panel-title">
+                <h3>执行轨迹</h3>
+                <p>时间线会跟着流式日志自动推进。</p>
+              </div>
+            </div>
+
+            <div id="progressCard" class="progress-card" aria-live="polite">
+              <div class="progress-head">
+                <span id="progressTitle">请求准备中</span>
+                <span id="progressPercent" class="progress-percent">0%</span>
+              </div>
+              <div class="progress-track"><div id="progressFill" class="progress-fill"></div></div>
+              <div class="progress-steps">
+                <span class="progress-step" data-step="0">连通性</span>
+                <span class="progress-step" data-step="1">Checkout</span>
+                <span class="progress-step" data-step="2">Stripe</span>
+                <span class="progress-step" data-step="3">确认</span>
+                <span class="progress-step" data-step="4">切代理</span>
+                <span class="progress-step" data-step="5">Provider</span>
+              </div>
+            </div>
+
+            <div id="processTimeline">
+              <div class="proc-step" data-stage="check-proxy">
+                <span class="proc-dot"></span>
+                <div class="proc-body">
+                  <div class="proc-head"><span class="proc-name">1. 代理检测</span><span class="proc-time"></span></div>
+                  <div class="proc-detail"></div>
+                </div>
+              </div>
+              <div class="proc-step" data-stage="checkout">
+                <span class="proc-dot"></span>
+                <div class="proc-body">
+                  <div class="proc-head"><span class="proc-name">2. Checkout Session</span><span class="proc-time"></span></div>
+                  <div class="proc-detail"></div>
+                </div>
+              </div>
+              <div class="proc-step" data-stage="stripe">
+                <span class="proc-dot"></span>
+                <div class="proc-body">
+                  <div class="proc-head"><span class="proc-name">3. Stripe Init</span><span class="proc-time"></span></div>
+                  <div class="proc-detail"></div>
+                </div>
+              </div>
+              <div class="proc-step" data-stage="pm-confirm">
+                <span class="proc-dot"></span>
+                <div class="proc-body">
+                  <div class="proc-head"><span class="proc-name">4. 支付方式确认</span><span class="proc-time"></span></div>
+                  <div class="proc-detail"></div>
+                </div>
+              </div>
+              <div class="proc-step" data-stage="approve">
+                <span class="proc-dot"></span>
+                <div class="proc-body">
+                  <div class="proc-head"><span class="proc-name">5. 切换 US 代理</span><span class="proc-time"></span></div>
+                  <div class="proc-detail"></div>
+                </div>
+              </div>
+              <div class="proc-step" data-stage="provider">
+                <span class="proc-dot"></span>
+                <div class="proc-body">
+                  <div class="proc-head"><span class="proc-name">6. Provider Redirect</span><span class="proc-time"></span></div>
+                  <div class="proc-detail"></div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel panel-pad">
+            <div class="panel-head">
+              <div class="panel-title">
+                <h3>实时日志</h3>
+                <p>流式日志、错误提示、代理检测都在这里。</p>
+              </div>
+            </div>
+            <div class="log-meta">
+              <span>按时间顺序追加</span>
+              <span>建议优先看最后 20 行</span>
+            </div>
+            <code id="liveLog">等待开始…</code>
+          </section>
+
+          <section class="panel panel-pad">
+            <div class="panel-head">
+              <div class="panel-title">
+                <h3>代理诊断</h3>
+                <p>展示当前活跃代理和最近探测记录。</p>
+              </div>
+            </div>
+            <code id="currentProxy">当前代理：等待开始</code>
+            <code id="proxyPoolLog">等待代理</code>
+          </section>
+        </div>
+      </div>
     </main>
 
     <script>
@@ -498,33 +1115,78 @@
         ["CZ", "捷克 CZ", "CZK"],
         ["MX", "墨西哥 MX", "MXN"],
         ["BR", "巴西 BR", "BRL"],
-        ["NZ", "新西兰 NZ", "NZD"],
+        ["NZ", "新西兰 NZ", "NZD"]
       ];
 
-      // ---- theme ----
+      const STAGE_MAP = {
+        start: "check-proxy",
+        session: "check-proxy",
+        limits: "check-proxy",
+        proxy: "check-proxy",
+        "proxy.ip": "check-proxy",
+        checkout: "checkout",
+        stripe: "stripe",
+        stripe_init: "stripe",
+        pm: "pm-confirm",
+        "provider.pm": "pm-confirm",
+        confirm: "pm-confirm",
+        "provider.confirm": "pm-confirm",
+        approve: "approve",
+        redirect: "provider",
+        "provider.redirect": "provider",
+        provider: "provider",
+        "provider.error": "provider",
+        success: "provider"
+      };
+
+      const PROGRESS_LABELS = ["连通性检测", "Checkout Session", "Stripe Init", "支付方式确认", "切换 US 代理", "Provider Redirect"];
+      const STEP_STAGES = ["check-proxy", "checkout", "stripe", "pm-confirm", "approve", "provider"];
+      const AUTH_KEY = "pp_auth_token";
+      const LOCKED_COUNTRY_BY_TYPE = { gopay: "ID" };
+      const DEFAULT_COUNTRY_BY_TYPE = { paypal: "DE", hosted: "US" };
+
+      const $ = (id) => document.getElementById(id);
+      const generateButton = $("generate");
+      const checkProxyButton = $("checkProxy");
+      const copyButton = $("copy");
+      const openLink = $("openLink");
+      const statusLine = $("status");
+      const liveLog = $("liveLog");
+      const proxyPoolLog = $("proxyPoolLog");
+      const currentProxy = $("currentProxy");
+      const progressCard = $("progressCard");
+      const progressTitle = $("progressTitle");
+      const progressPercent = $("progressPercent");
+      const progressFill = $("progressFill");
+      const progressSteps = Array.from(document.querySelectorAll(".progress-step"));
+      const loginOverlay = $("loginOverlay");
+      const loginBtn = $("loginBtn");
+      const loginPassword = $("loginPassword");
+      const loginError = $("loginError");
+      const logoutBtn = $("logoutBtn");
+      const mainContent = $("mainContent");
+
+      let currentLongUrl = "";
+      let tokenCountry = "";
+      let progressTimer = null;
+      let proxyPoolTimer = null;
+
       function getPreferredTheme() {
         const saved = localStorage.getItem("theme");
         if (saved) return saved;
         return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
       }
+
       function applyTheme(theme) {
         document.documentElement.setAttribute("data-theme", theme);
         localStorage.setItem("theme", theme);
       }
+
       applyTheme(getPreferredTheme());
-      document.getElementById("themeToggle").addEventListener("click", () => {
+      $("themeToggle").addEventListener("click", () => {
         const current = document.documentElement.getAttribute("data-theme");
         applyTheme(current === "dark" ? "light" : "dark");
       });
-
-      // ---- auth ----
-      const AUTH_KEY = "pp_auth_token";
-      const loginOverlay = document.getElementById("loginOverlay");
-      const loginBtn = document.getElementById("loginBtn");
-      const loginPassword = document.getElementById("loginPassword");
-      const loginError = document.getElementById("loginError");
-      const logoutBtn = document.getElementById("logoutBtn");
-      const mainContent = document.getElementById("mainContent");
 
       async function checkAuthStatus() {
         try {
@@ -536,7 +1198,7 @@
             mainContent.style.display = "";
             return true;
           }
-        } catch { /* assume auth enabled */ }
+        } catch {}
 
         const token = localStorage.getItem(AUTH_KEY) || "";
         if (token) {
@@ -544,7 +1206,7 @@
             const resp = await fetch("/api/auth-verify", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ token }),
+              body: JSON.stringify({ token })
             });
             const data = await resp.json();
             if (data.valid) {
@@ -565,24 +1227,33 @@
 
       async function doLogin() {
         const password = loginPassword.value.trim();
-        if (!password) { loginError.textContent = "请输入密码"; return; }
+        if (!password) {
+          loginError.textContent = "请输入密码";
+          return;
+        }
         loginBtn.disabled = true;
         loginError.textContent = "";
         try {
           const resp = await fetch("/api/auth", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ password }),
+            body: JSON.stringify({ password })
           });
           const data = await resp.json();
-          if (!resp.ok) { loginError.textContent = data.detail || "验证失败"; return; }
+          if (!resp.ok) {
+            loginError.textContent = data.detail || "验证失败";
+            return;
+          }
           localStorage.setItem(AUTH_KEY, data.token || "ok");
           loginOverlay.classList.remove("show");
           logoutBtn.style.display = "";
           mainContent.style.display = "";
           loginPassword.value = "";
-        } catch { loginError.textContent = "网络错误"; }
-        finally { loginBtn.disabled = false; }
+        } catch {
+          loginError.textContent = "网络错误";
+        } finally {
+          loginBtn.disabled = false;
+        }
       }
 
       function doLogout() {
@@ -594,135 +1265,23 @@
 
       function getAuthHeaders() {
         const token = localStorage.getItem(AUTH_KEY) || "";
-        return token ? { "Authorization": "Bearer " + token } : {};
+        return token ? { Authorization: "Bearer " + token } : {};
       }
-
-      loginBtn.addEventListener("click", doLogin);
-      loginPassword.addEventListener("keydown", (e) => { if (e.key === "Enter") doLogin(); });
-      logoutBtn.addEventListener("click", doLogout);
-      checkAuthStatus();
-
-      const $ = (id) => document.getElementById(id);
-      const LOCKED_COUNTRY_BY_TYPE = { gopay: "ID" };
-      const DEFAULT_COUNTRY_BY_TYPE = { paypal: "DE", hosted: "US" };
-      const generateButton = $("generate");
-      const checkProxyButton = $("checkProxy");
-      const copyButton = $("copy");
-      const openLink = $("openLink");
-      const statusLine = $("status");
-      const liveLog = $("liveLog");
-      const proxyPoolLog = $("proxyPoolLog");
-      const currentProxy = $("currentProxy");
-      const progressCard = $("progressCard");
-      const progressTitle = $("progressTitle");
-      const progressPercent = $("progressPercent");
-      const progressFill = $("progressFill");
-      const progressSteps = Array.from(document.querySelectorAll(".progress-step"));
-      const PROGRESS_LABELS = ["连通性测试", "Checkout Session", "Stripe Init", "检验优惠券", "切换US代理", "Provider"];
-      const STEP_STAGES = ["check-proxy", "checkout", "stripe", "pm-confirm", "approve", "provider"];
-      let currentLongUrl = "";
-      let tokenCountry = "";
-      let progressTimer = null;
-      let liveLogTimer = null;
-      let proxyPoolTimer = null;
 
       function setStatus(text, isError = false) {
         statusLine.textContent = text;
         statusLine.classList.toggle("error", isError);
       }
 
+      function now() {
+        return new Date().toLocaleTimeString("zh-CN", { hour12: false });
+      }
+
       function appendLog(stage, message) {
-        const now = new Date().toLocaleTimeString("zh-CN", { hour12: false });
-        const line = `${now} [${stage}] ${message}`;
-        const cur = liveLog.textContent;
-        if (cur === "等待开始…" || cur === "等待开始" || cur === "") {
-          liveLog.textContent = line;
-        } else {
-          liveLog.textContent = cur + "\n" + line;
-        }
+        const line = `${now()} [${stage}] ${message}`;
+        const current = liveLog.textContent.trim();
+        liveLog.textContent = current && current !== "等待开始…" ? `${current}\n${line}` : line;
         liveLog.scrollTop = liveLog.scrollHeight;
-      }
-
-      function now() { return new Date().toLocaleTimeString("zh-CN", { hour12: false }); }
-
-      function resetTimeline() {
-        document.querySelectorAll(".proc-step").forEach((el) => {
-          el.classList.remove("active", "done", "error", "retry");
-          el.querySelector(".proc-time").textContent = "";
-          el.querySelector(".proc-detail").textContent = "";
-        });
-        liveLog.textContent = "";
-      }
-
-      function setStep(stage, status, detail, time) {
-        const step = document.querySelector(`.proc-step[data-stage="${stage}"]`);
-        if (!step) return;
-        step.classList.remove("active", "done", "error", "retry");
-        step.classList.add(status);
-        if (time) step.querySelector(".proc-time").textContent = time;
-        if (detail !== undefined) step.querySelector(".proc-detail").textContent = detail;
-      }
-
-      function fillTimelineFromResult(data) {
-        if (!Array.isArray(data.logs)) return;
-        const ts0 = now();
-        setStep("init", "done", "请求已提交", ts0);
-        let proxyInfo = "", proxyIp = "", checkoutProxy = "", providerProxy = "", approveProxy = "";
-        let checkoutOk = false, stripeOk = false, providerOk = false;
-        for (const line of data.logs) {
-          const m = line.match(/^(\d{2}:\d{2}:\d{2})\s*\[(.+?)\]\s*(.+)/);
-          if (!m) continue;
-          const [, ts, stage, msg] = m;
-          if (stage === "proxy.ip" || (stage === "proxy" && msg.includes("出口 IP"))) {
-            const ipM = msg.match(/IP[：:]\s*([\d.]+)/);
-            if (ipM) proxyIp = ipM[1];
-            setStep("proxy", "done", (data.proxy_used ? "代理：" + maskProxy(data.proxy_used) + "\n" : "") + (proxyIp ? "出口 IP：" + proxyIp : msg), ts);
-          }
-          if (stage === "checkout" && msg.includes("checkout ok")) {
-            checkoutOk = true;
-            setStep("checkout", "done", "cs_id=" + (data.cs_id || ""), ts);
-          } else if (stage === "checkout" && msg.includes("请求")) {
-            setStep("checkout", "active", msg, ts);
-          }
-          if (stage === "stripe_init" && msg.includes("ok")) {
-            stripeOk = true;
-            setStep("stripe", "done", msg, ts);
-          } else if (stage === "stripe_init" && msg.includes("请求")) {
-            setStep("stripe", "active", msg, ts);
-          }
-          if (stage === "provider" || stage === "provider.redirect") {
-            if (msg.includes("ok") || msg.includes("success")) {
-              providerOk = true;
-              setStep("provider", "done", msg, ts);
-            } else if (msg.includes("开始") || msg.includes("start")) {
-              setStep("provider", "active", msg, ts);
-            }
-          }
-          if (stage === "fallback") {
-            setStep("provider", "retry", msg, ts);
-            const stepEl = document.querySelector('.proc-step[data-stage="provider"]');
-            if (stepEl && !stepEl.querySelector('.proc-retry')) {
-              const retryEl = document.createElement("div");
-              retryEl.className = "proc-retry";
-              retryEl.textContent = msg;
-              stepEl.querySelector('.proc-body').appendChild(retryEl);
-            }
-          }
-          if (stage === "cf" || stage === "error") {
-            const as = document.querySelector(".proc-step.active");
-            if (as) { as.classList.remove("active"); as.classList.add("error"); as.querySelector(".proc-detail").textContent = msg; }
-          }
-        }
-        if (!checkoutOk) setStep("checkout", "done", "cs_id=" + (data.cs_id || ""), now());
-        if (!stripeOk && data.stripe_hosted_url) setStep("stripe", "done", "ok", now());
-        if (data.link_type === "hosted") {
-          setStep("provider", "done", "跳过（hosted 模式）", now());
-        } else if (!providerOk && data.provider_redirect_url) {
-          setStep("provider", "done", "ok", now());
-        }
-        const doneTs = now();
-        setStep("done", data.fallback ? "error" : "done",
-          data.fallback ? ("已回退 hosted：" + (data.provider_error || "")) : ("长链已生成\n" + (data.long_url || "")), doneTs);
       }
 
       function setBackendLogs(logs) {
@@ -731,101 +1290,86 @@
         liveLog.scrollTop = liveLog.scrollHeight;
       }
 
-      function maskProxy(value) {
-        return String(value || "").replace(/\/\/([^:/@\s]+):([^@\s]+)@/, "//$1:***@");
+      function clearResult() {
+        currentLongUrl = "";
+        for (const id of ["longUrl", "linkMeta", "hostedUrl", "summary", "extractStatus", "providerUrl", "stripeRedirectUrl", "stripeUrl"]) {
+          $(id).textContent = "";
+        }
+        $("result").classList.remove("show");
+        setLinkEnabled(false);
       }
 
-      async function refreshProxyPool() {
-        try {
-          const response = await fetch("/api/proxy-pool");
-          const data = await response.json();
-          const items = Array.isArray(data.pool) ? data.pool : [];
-          const active = items.find((item) => ["in_use", "picked"].includes(item.status)) || items[0];
-          currentProxy.textContent = active
-            ? `当前代理：attempt=${active.attempt || "-"} status=${active.status || "-"} ip=${active.ip || "-"} proxy=${active.proxy || "-"}`
-            : "当前代理：等待开始";
-          proxyPoolLog.textContent = items.length
-            ? items.map((item) => `${item.updated_at || ""} attempt=${item.attempt || "-"} status=${item.status || "-"} ip=${item.ip || "-"} proxy=${item.proxy || "-"}${item.error ? ` error=${item.error}` : ""}`).join("\n")
-            : "等待代理";
-        } catch {
-          proxyPoolLog.textContent = "代理池读取失败";
+      function setLinkEnabled(enabled) {
+        copyButton.disabled = !enabled;
+        openLink.classList.toggle("disabled", !enabled);
+        openLink.href = enabled ? currentLongUrl : "";
+      }
+
+      function fillCountries() {
+        const select = $("billingCountry");
+        select.innerHTML = "";
+        for (const [code, label] of COUNTRIES) {
+          const option = document.createElement("option");
+          option.value = code;
+          option.textContent = label;
+          if (code === "US") option.selected = true;
+          select.appendChild(option);
         }
       }
 
-      function parseProxyEntries(value) {
-        if (value.includes("pickdynamicips")) return [value.trim()].filter(Boolean);
-        return value.split(/[\r\n,;]+/).map((item) => item.trim()).filter(Boolean);
+      function updateCurrency() {
+        const selected = COUNTRIES.find(([code]) => code === $("billingCountry").value);
+        $("currency").value = selected ? selected[2] : "USD";
       }
 
-      function setProgress(step, percent, proxyAttempt = 1, proxyTotal = 1) {
-        const safeStep = Math.max(0, Math.min(PROGRESS_LABELS.length - 1, step));
-        const safePercent = Math.max(0, Math.min(100, Math.round(percent)));
-        const pA = proxyAttempt || 1; const pT = proxyTotal || pA;
-        progressCard.classList.add("show");
-        progressTitle.textContent = `请求 ${PROGRESS_LABELS[safeStep]}（代理 ${pA}/${pT}）`;
-        progressPercent.textContent = `${safePercent}%`;
-        progressFill.style.width = `${safePercent}%`;
-        progressSteps.forEach((item, index) => {
-          item.classList.toggle("done", index < safeStep);
-          item.classList.toggle("active", index === safeStep);
-        });
-        // drive timeline dots
-        const stageKey = STEP_STAGES[safeStep] || "init";
-        const ts = now();
-        const prevIdx = safeStep - 1;
-        if (prevIdx >= 0 && STEP_STAGES[prevIdx]) {
-          const prev = document.querySelector(`.proc-step[data-stage="${STEP_STAGES[prevIdx]}"]`);
-          if (prev && !prev.classList.contains("done") && !prev.classList.contains("error")) {
-            prev.classList.remove("active"); prev.classList.add("done");
-            if (!prev.querySelector(".proc-time").textContent) prev.querySelector(".proc-time").textContent = ts;
+      function updateGenerateLabel() {
+        const linkType = $("linkType").value;
+        generateButton.textContent =
+          linkType === "paypal" ? "提取 PP 长链" :
+          linkType === "gopay" ? "提取 GoPay 长链" :
+          "生成支付长链";
+      }
+
+      function updateLockedCountry() {
+        const linkType = $("linkType").value;
+        const lockedCountry = LOCKED_COUNTRY_BY_TYPE[linkType] || "US";
+        if (linkType === "gopay") {
+          $("billingCountry").value = lockedCountry;
+          $("billingCountry").disabled = true;
+        } else {
+          $("billingCountry").disabled = false;
+          if (linkType === "paypal" && tokenCountry) {
+            $("billingCountry").value = tokenCountry;
+          } else if (DEFAULT_COUNTRY_BY_TYPE[linkType] && $("billingCountry").value === "US") {
+            $("billingCountry").value = DEFAULT_COUNTRY_BY_TYPE[linkType];
+          } else if (!$("billingCountry").value) {
+            $("billingCountry").value = "US";
           }
         }
-        const cur = document.querySelector(`.proc-step[data-stage="${stageKey}"]`);
-        if (cur && !cur.classList.contains("done") && !cur.classList.contains("error")) {
-          cur.classList.add("active");
-          if (!cur.querySelector(".proc-time").textContent) cur.querySelector(".proc-time").textContent = ts;
-        }
-      }
-
-      function startProgress(proxyTotal) {
-        let tick = 0;
-        clearInterval(progressTimer);
-        setProgress(0, 8, 1, proxyTotal);
-        progressTimer = setInterval(() => {
-          tick += 1;
-          const step = Math.min(4, Math.floor(tick / 4));
-          const percent = Math.min(88, 8 + tick * 4);
-          setProgress(step, percent, 1, proxyTotal);
-        }, 700);
-      }
-
-      function finishProgress(data) {
-        clearInterval(progressTimer);
-        setProgress(5, 100, data.proxy_attempt || 1, data.proxy_total || data.proxy_attempt || 1);
-      }
-
-      function failProgress(proxyTotal) {
-        clearInterval(progressTimer);
-        const currentPercent = parseInt(progressPercent.textContent, 10) || 0;
-        setProgress(1, Math.max(12, currentPercent), 1, proxyTotal);
+        updateCurrency();
+        updateGenerateLabel();
       }
 
       function base64UrlDecode(value) {
-        const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+        const normalized = String(value || "").replace(/-/g, "+").replace(/_/g, "/");
         const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
-        return decodeURIComponent(atob(padded).split("").map((char) => "%" + ("00" + char.charCodeAt(0).toString(16)).slice(-2)).join(""));
+        return decodeURIComponent(
+          atob(padded)
+            .split("")
+            .map((char) => "%" + ("00" + char.charCodeAt(0).toString(16)).slice(-2))
+            .join("")
+        );
       }
 
       function looksLikeAccessToken(value) {
-        const token = String(value || "").trim();
-        return token.split(".").length >= 3;
+        return String(value || "").trim().split(".").length >= 3;
       }
 
       function findToken(value, fromNamedKey = false) {
         if (!value) return "";
         if (typeof value === "string") {
           const token = value.trim();
-          return (fromNamedKey || looksLikeAccessToken(token)) ? token : "";
+          return fromNamedKey || looksLikeAccessToken(token) ? token : "";
         }
         if (Array.isArray(value)) {
           for (const item of value) {
@@ -835,7 +1379,9 @@
         }
         if (typeof value === "object") {
           for (const key of ["accessToken", "access_token", "token"]) {
-            if (typeof value[key] === "string" && value[key].trim()) return findToken(value[key], true);
+            if (typeof value[key] === "string" && value[key].trim()) {
+              return findToken(value[key], true);
+            }
           }
           for (const item of Object.values(value)) {
             if (item && typeof item === "object") {
@@ -857,16 +1403,14 @@
               return tokens.length > 1 ? tokens.length : 1;
             }
             return 1;
-          } catch { /* fall through */ }
+          } catch {}
         }
-        const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+        const lines = raw.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
         return lines.length > 1 ? lines.length : 1;
       }
 
       function readAccessTokenInput() {
-        const raw = $("accessToken").value.trim();
-        if (!raw) return "";
-        return raw; // backend handles parsing
+        return $("accessToken").value.trim();
       }
 
       function updateTokenMeta() {
@@ -874,106 +1418,248 @@
         if (!raw) {
           tokenCountry = "";
           $("tokenMeta").textContent = "";
+          $("extractMode").disabled = false;
           updateLockedCountry();
           return;
         }
+
         const count = countTokens(raw);
         if (count > 1) {
           tokenCountry = "";
-          $("tokenMeta").textContent = `检测到 ${count} 个 token，将启用批量轮转模式`;
+          $("tokenMeta").textContent = `检测到 ${count} 个 token，将启用批量轮转模式。`;
+          $("extractMode").disabled = false;
           updateLockedCountry();
           return;
         }
+
         let token = raw;
         const isJsonInput = raw.startsWith("{") || raw.startsWith("[");
-        if (raw.startsWith("{") || raw.startsWith("[")) {
-          try { token = findToken(JSON.parse(raw)) || ""; } catch { token = ""; }
+        if (isJsonInput) {
+          try {
+            token = findToken(JSON.parse(raw)) || "";
+          } catch {
+            token = "";
+          }
         }
+
         if (!token.includes(".")) {
           tokenCountry = "";
-          $("tokenMeta").textContent = isJsonInput ? "session JSON 未包含 accessToken，无法直接生成长链" : "";
+          $("tokenMeta").textContent = isJsonInput ? "session JSON 里没有 accessToken，当前无法直接提取。" : "";
+          $("extractMode").disabled = false;
           updateLockedCountry();
           return;
         }
+
         try {
           const payload = JSON.parse(base64UrlDecode(token.split(".")[1] || ""));
           const profile = payload["https://api.openai.com/profile"] || {};
           const email = profile.email || payload.email || "";
-          const country = String(profile.country || profile.billing_country || profile.account_country || profile.region || payload.country || payload.billing_country || payload.account_country || payload.region || "").toUpperCase();
+          const country = String(
+            profile.country ||
+            profile.billing_country ||
+            profile.account_country ||
+            profile.region ||
+            payload.country ||
+            payload.billing_country ||
+            payload.account_country ||
+            payload.region ||
+            ""
+          ).toUpperCase();
           tokenCountry = COUNTRIES.some(([code]) => code === country) ? country : "";
+
           if (email) {
-            $("tokenMeta").textContent = `关联邮箱：${email}${tokenCountry ? ` / 地区：${tokenCountry}` : ""}（已自动选择模式2）`;
+            $("tokenMeta").textContent = `关联邮箱：${email}${tokenCountry ? ` / 地区：${tokenCountry}` : ""}，已自动锁定为模式 2。`;
             $("extractMode").value = "2";
             $("extractMode").disabled = true;
           } else {
-            $("tokenMeta").textContent = tokenCountry ? `Token 已识别 / 地区：${tokenCountry}` : "Token 已识别（未检测到邮箱，可选择模式）";
+            $("tokenMeta").textContent = tokenCountry ? `Token 已识别 / 地区：${tokenCountry}` : "Token 已识别，但没有检测到邮箱信息。";
             $("extractMode").disabled = false;
           }
-          updateLockedCountry();
         } catch {
           tokenCountry = "";
           $("tokenMeta").textContent = "";
           $("extractMode").disabled = false;
-          updateLockedCountry();
+        }
+
+        updateLockedCountry();
+      }
+
+      function maskProxy(value) {
+        return String(value || "").replace(/\/\/([^:/@\s]+):([^@\s]+)@/, "//$1:***@");
+      }
+
+      function normalizeProxyLines(value) {
+        return String(value || "")
+          .split(/[\r\n,;]+/)
+          .map((item) => item.trim())
+          .filter(Boolean);
+      }
+
+      async function refreshProxyPool() {
+        try {
+          const response = await fetch("/api/proxy-pool");
+          const data = await response.json();
+          const items = Array.isArray(data.pool) ? data.pool : [];
+          const active = items.find((item) => ["in_use", "picked"].includes(item.status)) || items[0];
+          currentProxy.textContent = active
+            ? `当前代理：attempt=${active.attempt || "-"} status=${active.status || "-"} ip=${active.ip || "-"} proxy=${active.proxy || "-"}`
+            : "当前代理：等待开始";
+          proxyPoolLog.textContent = items.length
+            ? items.map((item) => `${item.updated_at || ""} attempt=${item.attempt || "-"} status=${item.status || "-"} ip=${item.ip || "-"} proxy=${item.proxy || "-"}${item.error ? ` error=${item.error}` : ""}`).join("\n")
+            : "等待代理";
+        } catch {
+          proxyPoolLog.textContent = "代理池读取失败";
         }
       }
 
-      function fillCountries() {
-        const select = $("billingCountry");
-        select.innerHTML = "";
-        for (const [code, label] of COUNTRIES) {
-          const option = document.createElement("option");
-          option.value = code;
-          option.textContent = label;
-          if (code === "US") option.selected = true;
-          select.appendChild(option);
-        }
+      function resetTimeline() {
+        document.querySelectorAll(".proc-step").forEach((step) => {
+          step.classList.remove("active", "done", "error", "retry");
+          step.querySelector(".proc-time").textContent = "";
+          step.querySelector(".proc-detail").textContent = "";
+          const retry = step.querySelector(".proc-retry");
+          if (retry) retry.remove();
+        });
+        liveLog.textContent = "等待开始…";
       }
 
-      function updateCurrency() {
-        const selected = COUNTRIES.find(([code]) => code === $("billingCountry").value);
-        $("currency").value = selected ? selected[2] : "USD";
+      function setStep(stage, status, detail, time) {
+        const step = document.querySelector(`.proc-step[data-stage="${stage}"]`);
+        if (!step) return;
+        step.classList.remove("active", "done", "error", "retry");
+        step.classList.add(status);
+        if (time) step.querySelector(".proc-time").textContent = time;
+        if (detail !== undefined) step.querySelector(".proc-detail").textContent = detail;
       }
 
-      function updateLockedCountry() {
-        const linkType = $("linkType").value;
-        const lockedCountry = LOCKED_COUNTRY_BY_TYPE[linkType] || "US";
-        if (linkType === "gopay") {
-          $("billingCountry").value = lockedCountry;
-          $("billingCountry").disabled = true;
-        } else {
-          $("billingCountry").disabled = false;
-          if (linkType === "paypal" && tokenCountry) {
-            $("billingCountry").value = tokenCountry;
-          } else if (DEFAULT_COUNTRY_BY_TYPE[linkType] && $("billingCountry").value === "US") {
-            $("billingCountry").value = DEFAULT_COUNTRY_BY_TYPE[linkType];
-          } else if (!$("billingCountry").value) {
-            $("billingCountry").value = "US";
+      function setProgress(step, percent, proxyAttempt = 1, proxyTotal = 1) {
+        const safeStep = Math.max(0, Math.min(PROGRESS_LABELS.length - 1, step));
+        const safePercent = Math.max(0, Math.min(100, Math.round(percent)));
+        progressCard.classList.add("show");
+        progressTitle.textContent = `请求 ${PROGRESS_LABELS[safeStep]}（代理 ${proxyAttempt}/${proxyTotal}）`;
+        progressPercent.textContent = `${safePercent}%`;
+        progressFill.style.width = `${safePercent}%`;
+        progressSteps.forEach((item, index) => {
+          item.classList.toggle("done", index < safeStep);
+          item.classList.toggle("active", index === safeStep);
+        });
+      }
+
+      function startProgress(proxyTotal) {
+        clearInterval(progressTimer);
+        let tick = 0;
+        setProgress(0, 8, 1, proxyTotal);
+        progressTimer = setInterval(() => {
+          tick += 1;
+          const step = Math.min(4, Math.floor(tick / 4));
+          const percent = Math.min(88, 8 + tick * 4);
+          setProgress(step, percent, 1, proxyTotal);
+        }, 700);
+      }
+
+      function finishProgress(data) {
+        clearInterval(progressTimer);
+        setProgress(5, 100, data.proxy_attempt || 1, data.proxy_total || data.proxy_attempt || 1);
+      }
+
+      function failProgress(proxyTotal) {
+        clearInterval(progressTimer);
+        const currentPercent = parseInt(progressPercent.textContent, 10) || 0;
+        setProgress(1, Math.max(12, currentPercent), 1, proxyTotal);
+      }
+
+      function updateTimelineFromLogLine(line) {
+        const match = line.match(/^(\d{2}:\d{2}:\d{2})\s*\[(.+?)\]\s*(.+)/);
+        if (!match) return;
+        const [, ts, stage, msg] = match;
+        const mapped = STAGE_MAP[stage];
+        if (!mapped) return;
+        const step = document.querySelector(`.proc-step[data-stage="${mapped}"]`);
+        if (!step) return;
+
+        if (!step.classList.contains("done") && !step.classList.contains("error")) {
+          step.classList.add("active");
+          if (!step.querySelector(".proc-time").textContent) {
+            step.querySelector(".proc-time").textContent = ts;
           }
         }
-        updateCurrency();
-        generateButton.textContent = linkType === "paypal" ? "提取 PP 链" : linkType === "gopay" ? "提取 GoPay 链" : "生成支付长链";
-      }
 
-      function loadProxy() {
-        $("proxy").value = localStorage.getItem("openai_pay_long_link_proxy") || "";
-        $("checkoutProxy").value = localStorage.getItem("openai_pay_long_link_checkout_proxy") || "";
-        $("providerProxy").value = localStorage.getItem("openai_pay_long_link_provider_proxy") || "";
-      }
-
-      function setLinkEnabled(enabled) {
-        copyButton.disabled = !enabled;
-        openLink.classList.toggle("disabled", !enabled);
-        openLink.href = enabled ? currentLongUrl : "";
-      }
-
-      function clearResult() {
-        currentLongUrl = "";
-        for (const id of ["longUrl", "linkMeta", "hostedUrl", "summary", "extractStatus", "providerUrl", "stripeRedirectUrl", "stripeUrl"]) {
-          $(id).textContent = "";
+        if (/ok|success|approved/i.test(msg) && !/fail|error/i.test(msg)) {
+          step.classList.remove("active", "error", "retry");
+          step.classList.add("done");
+          step.querySelector(".proc-detail").textContent = msg;
+          step.querySelector(".proc-time").textContent = ts;
+          return;
         }
-        $("result").classList.remove("show");
-        setLinkEnabled(false);
+
+        if (stage === "error" || stage === "cf") {
+          step.classList.remove("active");
+          step.classList.add("error");
+          step.querySelector(".proc-detail").textContent = msg;
+          step.querySelector(".proc-time").textContent = ts;
+          return;
+        }
+
+        if (/fail|expired|blocked/i.test(msg)) {
+          step.classList.remove("done", "error");
+          step.classList.add("active", "retry");
+          step.querySelector(".proc-detail").textContent = msg;
+          step.querySelector(".proc-time").textContent = ts;
+          return;
+        }
+
+        if (mapped === "provider" && msg.length > 120) {
+          step.querySelector(".proc-detail").textContent = `${msg.slice(0, 120)}...`;
+        } else {
+          step.querySelector(".proc-detail").textContent = msg;
+        }
+      }
+
+      function fillTimelineFromResult(data) {
+        if (!Array.isArray(data.logs)) return;
+        let checkoutOk = false;
+        let stripeOk = false;
+        let providerOk = false;
+
+        for (const line of data.logs) {
+          const match = line.match(/^(\d{2}:\d{2}:\d{2})\s*\[(.+?)\]\s*(.+)/);
+          if (!match) continue;
+          const [, ts, stage, msg] = match;
+
+          if (stage === "checkout" && msg.includes("checkout ok")) {
+            checkoutOk = true;
+            setStep("checkout", "done", `cs_id=${data.cs_id || ""}`, ts);
+          }
+
+          if (stage === "stripe_init" && msg.includes("ok")) {
+            stripeOk = true;
+            setStep("stripe", "done", msg, ts);
+          }
+
+          if ((stage === "provider" || stage === "provider.redirect") && (msg.includes("ok") || msg.includes("success"))) {
+            providerOk = true;
+            setStep("provider", "done", msg, ts);
+          }
+
+          if (stage === "fallback") {
+            setStep("provider", "retry", msg, ts);
+            const step = document.querySelector('.proc-step[data-stage="provider"] .proc-body');
+            if (step && !step.querySelector(".proc-retry")) {
+              const retry = document.createElement("div");
+              retry.className = "proc-retry";
+              retry.textContent = msg;
+              step.appendChild(retry);
+            }
+          }
+        }
+
+        if (!checkoutOk && data.cs_id) setStep("checkout", "done", `cs_id=${data.cs_id}`, now());
+        if (!stripeOk && data.stripe_hosted_url) setStep("stripe", "done", "ok", now());
+        if (data.link_type === "hosted") {
+          setStep("provider", "done", "跳过（hosted 模式）", now());
+        } else if (!providerOk && data.provider_redirect_url) {
+          setStep("provider", "done", "ok", now());
+        }
       }
 
       function toOpenAiPayUrl(value) {
@@ -994,6 +1680,19 @@
         return url;
       }
 
+      function isPaypalUrl(value) {
+        try {
+          const url = new URL(value);
+          const host = url.hostname.toLowerCase();
+          const path = url.pathname.replace(/\/+$/, "").toLowerCase();
+          return (host === "paypal.com" || host.endsWith(".paypal.com")) &&
+            path === "/agreements/approve" &&
+            (url.searchParams.get("ba_token") || "").startsWith("BA-");
+        } catch {
+          return false;
+        }
+      }
+
       function pickResultUrl(data) {
         return String(
           data.long_url ||
@@ -1001,7 +1700,7 @@
           data.hosted_long_url ||
           toOpenAiPayUrl(data.stripe_hosted_url) ||
           data.stripe_redirect_url ||
-          "",
+          ""
         ).trim();
       }
 
@@ -1009,96 +1708,45 @@
         const url = String(value || "").trim();
         if (!url) return "未拿到链接";
         let host = "unknown";
-        try { host = new URL(url).hostname; } catch { /* keep unknown */ }
-        const suspicious = /\.\.\.|…|\s/.test(url);
-        return `${host} / ${url.length} 字符${suspicious ? " / 疑似被截断，请复制下方结果区而不是过程日志" : " / 已按完整字段接收"}`;
-      }
-
-      function isPaypalUrl(value) {
         try {
-          const url = new URL(value);
-          const host = url.hostname.toLowerCase();
-          const path = url.pathname.replace(/\/+$/, "").toLowerCase();
-          return (host === "paypal.com" || host.endsWith(".paypal.com"))
-            && path === "/agreements/approve"
-            && (url.searchParams.get("ba_token") || "").startsWith("BA-");
-        } catch {
-          return false;
-        }
+          host = new URL(url).hostname;
+        } catch {}
+        const suspicious = /\.\.\./.test(url);
+        return `${host} / ${url.length} 字符${suspicious ? " / 疑似被截断，请复制结果区内容" : " / 已按完整字段接收"}`;
       }
 
-      const STAGE_MAP = {
-        "start": "check-proxy", "session": "check-proxy", "limits": "check-proxy",
-        "proxy": "check-proxy", "proxy.ip": "check-proxy",
-        "checkout": "checkout",
-        "stripe": "stripe", "stripe_init": "stripe",
-        "pm": "pm-confirm", "provider.pm": "pm-confirm",
-        "confirm": "pm-confirm", "provider.confirm": "pm-confirm",
-        "approve": "approve",
-        "redirect": "provider", "provider.redirect": "provider",
-        "provider": "provider", "provider.error": "provider",
-        "success": "provider",
-        "loop": null, "retry": null, "batch": null, "done": null, "cf": null, "error": null, "fallback": null,
-      };
+      function loadProxy() {
+        const legacyProxy = localStorage.getItem("openai_pay_long_link_proxy") || "";
+        const checkoutProxy = localStorage.getItem("openai_pay_long_link_checkout_proxy") || "";
+        const providerProxy = localStorage.getItem("openai_pay_long_link_provider_proxy") || "";
+        $("checkoutProxy").value = checkoutProxy || legacyProxy;
+        $("providerProxy").value = providerProxy || legacyProxy;
+      }
 
-      function updateTimelineFromLogLine(line) {
-        const m = line.match(/^(\d{2}:\d{2}:\d{2})\s*\[(.+?)\]\s*(.+)/);
-        if (!m) return;
-        const [, ts, stage, msg] = m;
-        const mapped = STAGE_MAP[stage];
-        if (!mapped) return;
-        const step = document.querySelector(`.proc-step[data-stage="${mapped}"]`);
-        if (!step) return;
-
-        // activate if not already done
-        if (!step.classList.contains("done") && !step.classList.contains("error")) {
-          step.classList.add("active");
-          if (!step.querySelector(".proc-time").textContent) step.querySelector(".proc-time").textContent = ts;
-        }
-
-        // mark done on success indicators
-        const isDone = /ok|success|approved/i.test(msg) && !/fail|error/i.test(msg);
-        if (isDone) {
-          step.classList.remove("active", "error", "retry"); step.classList.add("done");
-          step.querySelector(".proc-detail").textContent = msg;
-          step.querySelector(".proc-time").textContent = ts;
-          return;
-        }
-
-        // mark terminal errors only; retryable failures should not leave the step red forever
-        if (stage === "error" || stage === "cf") {
-          step.classList.remove("active"); step.classList.add("error");
-          step.querySelector(".proc-detail").textContent = msg;
-          step.querySelector(".proc-time").textContent = ts;
-          return;
-        }
-        if (/fail|expired|blocked/i.test(msg)) {
-          step.classList.remove("done", "error"); step.classList.add("active", "retry");
-          step.querySelector(".proc-detail").textContent = msg;
-          step.querySelector(".proc-time").textContent = ts;
-          return;
-        }
-
-        // always update detail for key stages
-        if (mapped === "checkout") {
-          if (msg.includes("cs_id=")) {
-            const csMatch = msg.match(/cs_live_\S+/);
-            step.querySelector(".proc-detail").textContent = csMatch ? "CS ID: " + csMatch[0] : msg;
-          } else { step.querySelector(".proc-detail").textContent = msg; }
-        } else if (mapped === "proxy") {
-          step.querySelector(".proc-detail").textContent = msg;
-        } else if (mapped === "pm" && /PM[=:]/i.test(msg)) {
-          step.querySelector(".proc-detail").textContent = msg;
-        } else if (mapped === "approve") {
-          step.querySelector(".proc-detail").textContent = msg;
-        } else if (mapped === "redirect") {
-          step.querySelector(".proc-detail").textContent = msg.length > 120 ? msg.substring(0, 120) + "…" : msg;
-        } else if (mapped === "stripe" && msg.includes("init")) {
-          step.querySelector(".proc-detail").textContent = msg;
+      function saveProxy() {
+        const checkout = $("checkoutProxy").value.trim();
+        const provider = $("providerProxy").value.trim();
+        localStorage.setItem("openai_pay_long_link_checkout_proxy", checkout);
+        localStorage.setItem("openai_pay_long_link_provider_proxy", provider);
+        if (checkout && checkout === provider) {
+          localStorage.setItem("openai_pay_long_link_proxy", checkout);
+        } else if (checkout && !provider) {
+          localStorage.setItem("openai_pay_long_link_proxy", checkout);
+        } else if (!checkout && provider) {
+          localStorage.setItem("openai_pay_long_link_proxy", provider);
         } else {
-          // update detail if currently empty
-          if (!step.querySelector(".proc-detail").textContent) step.querySelector(".proc-detail").textContent = msg;
+          localStorage.removeItem("openai_pay_long_link_proxy");
         }
+        setStatus("JP / US 代理已保存到本地浏览器。");
+      }
+
+      function clearProxy() {
+        localStorage.removeItem("openai_pay_long_link_proxy");
+        localStorage.removeItem("openai_pay_long_link_checkout_proxy");
+        localStorage.removeItem("openai_pay_long_link_provider_proxy");
+        $("checkoutProxy").value = "";
+        $("providerProxy").value = "";
+        setStatus("已清空保存的 JP / US 代理。");
       }
 
       async function generate() {
@@ -1108,15 +1756,21 @@
           return;
         }
 
+        const legacyProxy = localStorage.getItem("openai_pay_long_link_proxy") || "";
+        const checkoutProxy = $("checkoutProxy").value.trim() || legacyProxy;
+        const providerProxy = $("providerProxy").value.trim() || legacyProxy;
+        const stageProxyCount = [checkoutProxy, providerProxy].filter(Boolean).length;
+        const proxyTotal = Math.max(1, stageProxyCount);
+
         generateButton.disabled = true;
         clearResult();
         resetTimeline();
         setStatus("正在生成...");
-        setStep("init", "active", "准备提交请求…", now());
         clearInterval(proxyPoolTimer);
         refreshProxyPool();
         proxyPoolTimer = setInterval(refreshProxyPool, 1500);
-        startProgress(1);
+        startProgress(proxyTotal);
+
         const allLogs = [];
 
         try {
@@ -1126,44 +1780,41 @@
             body: JSON.stringify({
               accessToken,
               link_type: $("linkType").value,
-              proxy: $("proxy").value.trim(),
-              checkout_proxy: $("checkoutProxy").value.trim(),
-              provider_proxy: $("providerProxy").value.trim(),
+              proxy: "",
+              checkout_proxy: checkoutProxy,
+              provider_proxy: providerProxy,
               billing_country: $("billingCountry").value,
               checkout_ui_mode: $("checkoutMode").value,
               payment_locale: $("paymentLocale").value,
-              mode: parseInt($("extractMode").value) || 2,
+              mode: parseInt($("extractMode").value, 10) || 2,
               payment_email: $("paymentEmail").value.trim(),
               stripe_publishable_key: $("stripeKey").value.trim(),
               device_id: $("deviceId").value.trim(),
               user_agent: $("userAgent").value.trim(),
-              dynamic_proxy_api: $("dynamicProxyApi").value.trim(),
-              dynamic_proxy_retries: Number($("dynamicProxyRetries").value) || 10,
-            }),
+              dynamic_proxy_api: "",
+              dynamic_proxy_retries: 1
+            })
           });
+
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
           const reader = response.body.getReader();
           const decoder = new TextDecoder();
           let buffer = "";
           let resultData = null;
-          const handleStreamLine = (line) => {
-            if (!line.trim()) return;
-            if (!line.startsWith("data: ")) return;
-            try {
-              const event = JSON.parse(line.slice(6));
-              if (event.type === "log") {
-                const msg = event.message || "";
-                allLogs.push(msg);
-                updateTimelineFromLogLine(msg);
-                appendLog("stream", msg);
-              } else if (event.type === "result") {
-                resultData = event.data;
-              } else if (event.type === "error") {
-                throw new Error(event.detail || "request failed");
-              }
-            } catch (e) {
-              if (e.message && e.message !== "request failed" && !e.message.startsWith("Unexpected")) throw e;
+
+          const handleLine = (line) => {
+            if (!line.trim() || !line.startsWith("data: ")) return;
+            const event = JSON.parse(line.slice(6));
+            if (event.type === "log") {
+              const msg = event.message || "";
+              allLogs.push(msg);
+              updateTimelineFromLogLine(msg);
+              appendLog("stream", msg);
+            } else if (event.type === "result") {
+              resultData = event.data;
+            } else if (event.type === "error") {
+              throw new Error(event.detail || "请求失败");
             }
           };
 
@@ -1174,34 +1825,20 @@
             const lines = buffer.split("\n");
             buffer = lines.pop() || "";
             for (const line of lines) {
-              if (!line.trim()) continue;
-              if (!line.startsWith("data: ")) continue;
-              try {
-                const event = JSON.parse(line.slice(6));
-                if (event.type === "log") {
-                  const msg = event.message || "";
-                  allLogs.push(msg);
-                  updateTimelineFromLogLine(msg);
-                  appendLog("stream", msg);
-                } else if (event.type === "result") {
-                  resultData = event.data;
-                } else if (event.type === "error") {
-                  throw new Error(event.detail || "请求失败");
-                }
-              } catch (e) {
-                if (e.message && e.message !== "请求失败" && !e.message.startsWith("Unexpected")) throw e;
-              }
+              handleLine(line);
             }
           }
-          if (buffer.trim()) handleStreamLine(buffer);
 
+          if (buffer.trim()) handleLine(buffer);
           if (!resultData) throw new Error("未收到后端结果");
 
           finishProgress(resultData);
           setBackendLogs(allLogs);
           fillTimelineFromResult({ ...resultData, logs: allLogs });
-          const requestedLinkType = $("linkType").value;
-          const paypalOk = requestedLinkType !== "paypal" || (!resultData.fallback && resultData.link_type === "paypal" && isPaypalUrl(resultData.provider_redirect_url || resultData.long_url));
+
+          const requestedType = $("linkType").value;
+          const paypalOk = requestedType !== "paypal" || (!resultData.fallback && resultData.link_type === "paypal" && isPaypalUrl(resultData.provider_redirect_url || resultData.long_url));
+
           currentLongUrl = pickResultUrl(resultData);
           $("longUrl").textContent = currentLongUrl;
           $("linkMeta").textContent = describeUrl(currentLongUrl);
@@ -1210,25 +1847,22 @@
           $("summary").textContent = `${resultData.cs_id || ""} / ${resultData.billing_country || ""} / ${resultData.currency || ""} / ${resultData.link_type || ""} / 代理 ${resultData.proxy_attempt || 1}/${resultData.proxy_total || 1}${sessPart}`;
           const sessionInfo = resultData.session_count > 1 ? `号 ${resultData.session_index}/${resultData.session_count}（${resultData.session_label || ""}）` : "";
           $("extractStatus").textContent = resultData.fallback || !paypalOk
-            ? `已回退 hosted：${resultData.provider_error || "未拿到 PayPal provider redirect"} ${sessionInfo}`
-            : `OK ${sessionInfo}`;
+            ? `已回退 hosted：${resultData.provider_error || "未拿到 PayPal provider redirect"} ${sessionInfo}`.trim()
+            : `OK ${sessionInfo}`.trim();
           $("providerUrl").textContent = resultData.provider_redirect_url || "";
           $("stripeRedirectUrl").textContent = resultData.stripe_redirect_url || "";
           $("stripeUrl").textContent = resultData.stripe_hosted_url || "";
           $("result").classList.add("show");
           $("result").scrollIntoView({ behavior: "smooth", block: "start" });
           setLinkEnabled(Boolean(currentLongUrl));
-          document.querySelectorAll(".proc-step").forEach(el => { if (el.classList.contains("active")) { el.classList.remove("active"); el.classList.add("done"); } });
-          setStep("done", resultData.fallback ? "error" : "done", resultData.fallback ? ("已回退 hosted：" + (resultData.provider_error || "")) : ("长链已生成\n" + (resultData.long_url || "")), now());
-          setStatus(resultData.fallback || !paypalOk ? `已回退 hosted：代理 ${resultData.proxy_attempt || 1}/${resultData.proxy_total || 1}` : `OK：代理 ${resultData.proxy_attempt || 1}/${resultData.proxy_total || 1}`);
+          setStatus(resultData.fallback || !paypalOk
+            ? `已回退 hosted：代理 ${resultData.proxy_attempt || 1}/${resultData.proxy_total || 1}`
+            : `OK：代理 ${resultData.proxy_attempt || 1}/${resultData.proxy_total || 1}`);
         } catch (error) {
-          clearInterval(progressTimer);
-          clearResult();
+          failProgress(proxyTotal);
           const message = error instanceof Error ? error.message : String(error);
-          appendLog("fallback", "已回退/已停止：未拿到 ok");
           appendLog("error", message);
-          setStep("done", "error", message, now());
-          setStatus(`已回退/已停止：${message}`, true);
+          setStatus(`提取失败：${message}`, true);
         } finally {
           clearInterval(progressTimer);
           clearInterval(proxyPoolTimer);
@@ -1237,61 +1871,57 @@
         }
       }
 
-      async function copyLink() {
-        if (!currentLongUrl) return;
-        await navigator.clipboard.writeText(currentLongUrl);
-        setStatus("已复制。");
-      }
-
       async function checkProxy() {
         checkProxyButton.disabled = true;
-        const usingDynamicApi = Boolean($("dynamicProxyApi").value.trim());
-        const stageProxyCount = [$("checkoutProxy").value.trim(), $("providerProxy").value.trim()].filter(Boolean).length;
-        const proxyTotal = usingDynamicApi ? 1 : Math.max(1, stageProxyCount || parseProxyEntries($("proxy").value).length || 1);
-        setProgress(1, 20, 1, proxyTotal);
+        liveLog.textContent = "等待开始…";
+        const legacyProxy = localStorage.getItem("openai_pay_long_link_proxy") || "";
+        const checkoutProxy = $("checkoutProxy").value.trim() || legacyProxy;
+        const providerProxy = $("providerProxy").value.trim() || legacyProxy;
+        const stageProxyCount = [checkoutProxy, providerProxy].filter(Boolean).length;
+        const proxyTotal = Math.max(1, stageProxyCount);
+        setProgress(0, 18, 1, proxyTotal);
         setStatus("正在检测代理...");
-        liveLog.textContent = "";
-        appendLog("proxy", usingDynamicApi ? "开始检测动态 API" : "开始检测代理");
+        appendLog("proxy", "开始检测代理");
+
         try {
-          if (usingDynamicApi) {
-            const apiUrl = new URL($("dynamicProxyApi").value.trim());
-            appendLog(
-              "proxy.api",
-              `request host=${apiUrl.host} p=${apiUrl.searchParams.get("p") || "-"} gate=${apiUrl.searchParams.get("gate") || "-"} g=${apiUrl.searchParams.get("g") || "-"}`,
-            );
-          }
-          const hasProxyInput = Boolean($("proxy").value.trim() || $("checkoutProxy").value.trim() || $("providerProxy").value.trim() || $("dynamicProxyApi").value.trim());
+          const hasProxyInput = Boolean(checkoutProxy || providerProxy);
           const response = await fetch(hasProxyInput ? "/api/proxy-check" : "/api/check-proxy", {
             method: "POST",
             headers: Object.assign({ "Content-Type": "application/json" }, getAuthHeaders()),
             body: hasProxyInput ? JSON.stringify({
-              proxy: $("proxy").value.trim(),
-              checkout_proxy: $("checkoutProxy").value.trim(),
-              provider_proxy: $("providerProxy").value.trim(),
-              dynamic_proxy_api: $("dynamicProxyApi").value.trim(),
-            }) : "{}",
+              proxy: "",
+              checkout_proxy: checkoutProxy,
+              provider_proxy: providerProxy,
+              dynamic_proxy_api: ""
+            }) : "{}"
           });
+
           const data = await response.json();
-          appendLog("proxy", `source=${data.source || (usingDynamicApi ? "dynamic_api" : "manual_proxy")} phase=${data.phase || "-"}`);
+          appendLog("proxy", `source=${data.source || "manual_stage_proxy"} phase=${data.phase || "-"}`);
           if (!hasProxyInput && data.default_proxy && data.provider_proxy) {
-            appendLog("proxy", `JP=${maskProxy(data.default_proxy)} / provider=${maskProxy(data.provider_proxy)}`);
-          }
-          if (usingDynamicApi && data.phase !== "api_fetch") {
-            appendLog("proxy.api", "dynamic API fetch ok; probing returned proxy");
+            appendLog("proxy", `JP=${maskProxy(data.default_proxy)} / US=${maskProxy(data.provider_proxy)}`);
           }
           if (data.proxy_used) appendLog("proxy", `resolved=${maskProxy(data.proxy_used)}`);
           if (data.ip) appendLog("proxy", `ip=${data.ip}`);
+          if (data.checkout_proxy_used) appendLog("proxy", `JP=${maskProxy(data.checkout_proxy_used)}`);
+          if (data.provider_proxy_used) appendLog("proxy", `US=${maskProxy(data.provider_proxy_used)}`);
           if (data.checkout_ip) appendLog("proxy", `JP ip=${data.checkout_ip}`);
           if (data.provider_ip) appendLog("proxy", `US ip=${data.provider_ip}`);
+
           if (!response.ok || !data.ok) {
-            throw new Error(data.error || data.detail || "代理检测失败");
+            const fallbackMessage = hasProxyInput
+              ? "代理检测失败，请检查 JP / US 代理格式或出口可用性。"
+              : "当前没有预置可用代理，请填写 JP / US 代理后再检测。";
+            throw new Error(data.error || data.detail || fallbackMessage);
           }
-          setProgress(1, 100, 1, proxyTotal);
-          appendLog("proxy", `proxy ok ip=${data.ip || "unknown"}`);
-          setStatus(`proxy ok ip=${data.ip || "unknown"}`);
+
+          setProgress(0, 100, 1, proxyTotal);
+          setStep("check-proxy", "done", data.ip ? `出口 IP：${data.ip}` : "代理检测通过", now());
+          setStatus(`代理检测通过${data.ip ? `：${data.ip}` : ""}`);
         } catch (error) {
           failProgress(proxyTotal);
           const message = error instanceof Error ? error.message : String(error);
+          setStep("check-proxy", "error", message, now());
           appendLog("error", message);
           setStatus(message, true);
         } finally {
@@ -1299,32 +1929,34 @@
         }
       }
 
+      async function copyLink() {
+        if (!currentLongUrl) return;
+        await navigator.clipboard.writeText(currentLongUrl);
+        setStatus("长链已复制。");
+      }
+
+      loginBtn.addEventListener("click", doLogin);
+      loginPassword.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") doLogin();
+      });
+      logoutBtn.addEventListener("click", doLogout);
+
+      $("accessToken").addEventListener("input", updateTokenMeta);
+      $("linkType").addEventListener("change", updateLockedCountry);
+      $("billingCountry").addEventListener("change", updateCurrency);
+      $("saveProxy").addEventListener("click", saveProxy);
+      $("clearProxy").addEventListener("click", clearProxy);
+      generateButton.addEventListener("click", generate);
+      checkProxyButton.addEventListener("click", checkProxy);
+      copyButton.addEventListener("click", copyLink);
+
       fillCountries();
       updateLockedCountry();
       updateCurrency();
       loadProxy();
       refreshProxyPool();
-      $("accessToken").addEventListener("input", updateTokenMeta);
-      $("linkType").addEventListener("change", updateLockedCountry);
-      $("billingCountry").addEventListener("change", updateCurrency);
-      $("saveProxy").addEventListener("click", () => {
-        localStorage.setItem("openai_pay_long_link_proxy", $("proxy").value.trim());
-        localStorage.setItem("openai_pay_long_link_checkout_proxy", $("checkoutProxy").value.trim());
-        localStorage.setItem("openai_pay_long_link_provider_proxy", $("providerProxy").value.trim());
-        setStatus("代理已保存在本机浏览器。");
-      });
-      $("clearProxy").addEventListener("click", () => {
-        localStorage.removeItem("openai_pay_long_link_proxy");
-        localStorage.removeItem("openai_pay_long_link_checkout_proxy");
-        localStorage.removeItem("openai_pay_long_link_provider_proxy");
-        $("proxy").value = "";
-        $("checkoutProxy").value = "";
-        $("providerProxy").value = "";
-        setStatus("已清除保存的代理。");
-      });
-      generateButton.addEventListener("click", generate);
-      checkProxyButton.addEventListener("click", checkProxy);
-      copyButton.addEventListener("click", copyLink);
+      updateTokenMeta();
+      checkAuthStatus();
     </script>
   </body>
 </html>
